@@ -5120,6 +5120,254 @@ klist</code></pre>
       <details class="qa"><summary>Q3: Why do organizations migrate away from AD FS toward Password Hash Sync (PHS)?</summary><p>PHS eliminates on-prem AD FS servers whose token-signing certificates can be stolen for Golden SAML attacks, and enables cloud leaked-credential protection.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 7: PRIVILEGE ESCALATION AND POST-EXPLOITATION
+         ============================================================ -->
+
+    <section class="ch" id="p7-local-privesc" data-group="Phase 7: PrivEsc &amp; Post-Exploitation" data-title="Local Privilege Escalation (Lab &amp; VAPT)">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 7 · PrivEsc &amp; Post-Exploitation</span>
+          <h2>35. Local Privilege Escalation (Services, Unquoted Paths, Permissions, DLL, Tokens, AlwaysInstallElevated, Creds &amp; BYOVD)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Local Privilege Escalation (LPE)</strong> happens when a low-privileged user (like a standard employee or web service account) exploits a Windows misconfiguration or vulnerable driver to gain <strong>Administrator</strong> or <strong>NT AUTHORITY\SYSTEM</strong> rights on that machine. In authorized VAPT labs, LPE proves how a minor initial foothold turns into full control of the host.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Climbing the Ladder Inside a Building</span>
+        You got inside the mailroom as an intern (Standard User). Instead of kicking down the CEO's locked door, you notice the janitor leaves the master key hanging in an unlocked closet (<strong>Credential Hunting</strong>), the automated elevator obeys anyone who rewires its open control box (<strong>Weak Service Permissions</strong>), or the night guard runs any tool left on the lobby desk without checking who placed it there (<strong>Unquoted Paths &amp; DLL Hijacking</strong>).
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>LPE vulnerabilities almost never come from "broken Windows design"—they happen because third-party software installers weaken folder/service permissions, admins leave plaintext deployment passwords behind, or legacy hardware drivers contain insecure Ring 0 memory access bugs.</p>
+
+      <h3>3. How it works in the background (The 8 Classic Windows LPE Vectors)</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>LPE Vector</th><th>Root Cause</th><th>How Lab Exploitation Works</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>1. Service Misconfigurations</strong></td><td>Standard user has <code>SERVICE_CHANGE_CONFIG</code> / <code>WriteDacl</code> on a service (often running as <code>SYSTEM</code>).</td><td>Change <code>binPath</code> via <code>sc config</code> to execute a lab payload/user-add command, then restart the service (<code>sc stop/start</code> or wait for reboot).</td></tr>
+            <tr><td><strong>2. Unquoted Service Paths</strong></td><td>Service <code>ImagePath</code> has spaces, NO quotes, AND an intermediate folder is writable (e.g., <code>C:\Program Files\My App\svc.exe</code>).</td><td>Windows checks <code>C:\Program.exe</code>, then <code>C:\Program Files\My.exe</code>. Dropping a payload at the writable split point hijacks execution!</td></tr>
+            <tr><td><strong>3. Weak Binary / Folder Permissions</strong></td><td>The EXE/script run by a privileged Service or Scheduled Task sits inside a user-writable folder (or has weak file ACL).</td><td>Rename/replace the service binary or script with a lab binary; on next run, it executes as <code>SYSTEM</code>.</td></tr>
+            <tr><td><strong>4. DLL Hijacking</strong></td><td>A privileged app tries loading a missing DLL (or non-KnownDLL) from a writable folder or writable <code>%PATH%</code> entry.</td><td>Drop a compiled DLL exporting the expected function (or running in <code>DllMain</code>) into that folder.</td></tr>
+            <tr><td><strong>5. Token Impersonation</strong></td><td>Account holds <code>SeImpersonatePrivilege</code> or <code>SeAssignPrimaryTokenPrivilege</code> (IIS, MSSQL, service accounts).</td><td>Use lab tools (PrintSpoofer / GodPotato / JuicyPotatoNG) to coerce a <code>SYSTEM</code> RPC/Named Pipe connection and impersonate its token!</td></tr>
+            <tr><td><strong>6. AlwaysInstallElevated</strong></td><td>Both <code>HKLM\...\Installer\AlwaysInstallElevated</code> AND <code>HKCU\...\AlwaysInstallElevated</code> equal <code>1</code>.</td><td>Any standard user can run a crafted <code>.msi</code> installer (<code>msiexec /quiet /qn /i lab.msi</code>) and Windows executes its embedded custom action as <code>SYSTEM</code>!</td></tr>
+            <tr><td><strong>7. Credential Hunting</strong></td><td>Plaintext passwords left on disk or Registry.</td><td>Check <code>Unattend.xml</code>, PowerShell <code>ConsoleHost_history.txt</code>, IIS <code>web.config</code>, <code>cmdkey /list</code>, Winlogon <code>AutoAdminLogon</code>, GPP XMLs, and KeePass/StickyNotes.</td></tr>
+            <tr><td><strong>8. BYOVD (Bring Your Own Vulnerable Driver)</strong></td><td>User has <code>SeLoadDriverPrivilege</code> (or Admin bypassing PPL/EDR) + Microsoft's driver blocklist disabled.</td><td>Load an old signed vulnerable driver (e.g., RTCore64, DBUtil) to read/write kernel memory, disable EDR callbacks, or overwrite the current process token with <code>SYSTEM</code>'s token!</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check AlwaysInstallElevated, Winlogon Autologon creds, and saved Credential Manager entries (Lab VAPT audit).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>reg query HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer /v AlwaysInstallElevated 2&gt;nul &amp; reg query HKCU\SOFTWARE\Policies\Microsoft\Windows\Installer /v AlwaysInstallElevated 2&gt;nul &amp; reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v DefaultPassword 2&gt;nul &amp; cmdkey /list</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>    AlwaysInstallElevated    REG_DWORD    0x1
+    AlwaysInstallElevated    REG_DWORD    0x1
+Currently stored credentials:
+    Target: Domain:interactive=CORP\admin</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> If BOTH <code>HKLM</code> and <code>HKCU</code> show <code>0x1</code> for <code>AlwaysInstallElevated</code>, any user can install an MSI as <code>SYSTEM</code>! Also check if <code>DefaultPassword</code> or saved <code>cmdkey</code> credentials appear!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Hunt for PowerShell command history, Unattend.xml deployment files, and writable non-Microsoft service folders.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-Content "$env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt" -ErrorAction SilentlyContinue | Select-String -Pattern "pass|cred|secret|key|net use"
+Get-ChildItem C:\Windows\Panther\Unattend.xml, C:\Windows\System32\Sysprep\Unattend.xml -ErrorAction SilentlyContinue</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>$pass = ConvertTo-SecureString "SummerLab2026!" -AsPlainText -Force</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Forgotten deployment passwords in <code>Unattend.xml</code> or accidentally typed passwords in <code>ConsoleHost_history.txt</code>! Automated audit scripts like <code>winPEAS</code> / <code>PowerUp</code> check all 8 vectors in seconds in authorized labs.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>Lab LPE Workflow</h4>
+          <ul>
+            <li>Run <code>whoami /all</code> (check privileges &amp; groups) &rarr; check writable service binaries/folders &amp; unquoted paths &rarr; check <code>AlwaysInstallElevated</code> &amp; stored creds &rarr; check Scheduled Tasks &amp; vulnerable drivers.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Alert on <code>sc config</code> changing <code>binPath</code>, <code>msiexec</code> running suspicious MSIs from <code>Temp</code>/<code>Downloads</code>, and Potato-style local RPC/Named Pipe coercion (Sysmon <strong>17/18</strong>).</li>
+            <li>Monitor Sysmon Event ID <strong>6</strong> (Driver Loaded) for known vulnerable BYOVD drivers and Event <strong>1</strong> for <code>findstr /si password</code> recon bursts.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Disable <code>AlwaysInstallElevated</code> (set to <code>0</code>), scrub <code>Unattend.xml</code> after OS imaging, and never leave service accounts with unused <code>SeImpersonate</code>.</li>
+            <li>Enable Microsoft's <strong>Vulnerable Driver Blocklist</strong> + <strong>HVCI</strong> to stop BYOVD.</li>
+            <li>Audit service paths/ACLs with <code>winPEAS</code> / <code>AccessChk</code> during gold-image hardening before deploying endpoints!</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>System Event ID 7040 / 7045:</strong> Service config changed / new service installed.</li>
+        <li><strong>Application Event ID 1033/1040 (MsiInstaller):</strong> Records MSI installations (AlwaysInstallElevated abuse).</li>
+        <li><strong>Sysmon Event IDs 6, 7, 17/18:</strong> Driver loads (BYOVD), unsigned DLL loads (DLL hijacking), and named pipes (Token impersonation).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Every unquoted service path is exploitable." <strong>Reality:</strong> An unquoted path like <code>C:\Program Files\App Folder\app.exe</code> is ONLY exploitable if the attacker has Write permission to an intermediate folder like <code>C:\</code> or <code>C:\Program Files\</code>—and standard users cannot write to <code>C:\Program Files\</code> by default! (However, standard users CAN often create folders in <code>C:\</code> or <code>C:\Program Files (x86)\</code> if custom ACLs broke.)</li>
+        <li><strong>Misconception:</strong> "Kernel exploits are the #1 Windows LPE method in real pentests." <strong>Reality:</strong> Misconfigured service/folder permissions, stored credentials, and <code>SeImpersonatePrivilege</code> account for the vast majority of real-world Windows LPEs.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Always start local enumeration with <code>whoami /all</code>, services/tasks ACLs, unquoted paths, and credential hunting.</li>
+        <li><code>SeImpersonatePrivilege</code> on service accounts enables token impersonation (Potato techniques) to <code>SYSTEM</code>.</li>
+        <li><code>AlwaysInstallElevated = 1</code> in both <code>HKLM</code> and <code>HKCU</code> lets any user run an MSI as <code>SYSTEM</code>.</li>
+        <li><strong>BYOVD</strong> abuses signed vulnerable drivers to bypass PPL/EDR in Ring 0; block it with HVCI + Microsoft's Vulnerable Driver Blocklist.</li>
+        <li>Proactively scan your own gold images for LPE flaws before production rollout.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: A service runs as LocalSystem from C:\Program Files\Vendor App\service.exe (unquoted), and standard users only have Read &amp; Execute on C:\ and C:\Program Files\. Is it exploitable?</summary><p>No! Without write permission to <code>C:\</code> (to drop <code>Program.exe</code>) or <code>C:\Program Files\</code> (to drop <code>Vendor.exe</code>), a low-privileged user cannot exploit the unquoted path—though quoting the path is still best practice.</p></details>
+      <details class="qa"><summary>Q2: Why is AlwaysInstallElevated only exploitable when BOTH HKLM and HKCU keys are set to 1?</summary><p>Windows Installer requires the policy to be explicitly set in both machine-wide (<code>HKLM</code>) and per-user (<code>HKCU</code>) policy locations before granting elevated <code>SYSTEM</code> execution to standard users.</p></details>
+      <details class="qa"><summary>Q3: What stops a BYOVD attack even if an attacker gains local Administrator rights?</summary><p>Enabling <strong>HVCI (Memory Integrity)</strong> together with Microsoft's <strong>Vulnerable Driver Blocklist</strong> prevents known vulnerable signed drivers from loading into Kernel Mode.</p></details>
+    </section>
+
+    <section class="ch" id="p7-lateral-cred-persist" data-group="Phase 7: PrivEsc &amp; Post-Exploitation" data-title="Lateral Movement, Credential Access &amp; Persistence">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 7 · PrivEsc &amp; Post-Exploitation</span>
+          <h2>36. Lateral Movement, Credential Access &amp; Persistence (Concept, Lab Command, Detection &amp; Mitigation)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Once an attacker (or authorized VAPT tester) compromises one Windows host, post-exploitation revolves around three phases: <strong>Credential Access</strong> (harvesting hashes, tickets, or secrets from memory/disk), <strong>Lateral Movement</strong> (using those credentials to move across other servers/workstations), and <strong>Persistence</strong> (surviving reboots). For every technique, you must understand how it works, what it looks like in an authorized lab, how defenders detect it, and how to stop it.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Expanding Inside a Secured Campus</span>
+        <strong>Credential Access</strong> is copying master keycards left inside the first office you entered. <strong>Lateral Movement</strong> is walking down the corridor using those keycards through legitimate side doors (SMB, WinRM, WMI, RDP) instead of breaking new locks. <strong>Persistence</strong> is hiding a spare key under the doormat or adding your name to the night-shift guard schedule so you can return even after the weekend reset.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>All lateral movement and persistence techniques abuse standard Windows remote management and auto-start features built for IT administrators (WinRM, SMB, WMI, Scheduled Tasks, Services, Registry).</p>
+
+      <h3>3. How it works in the background (Concept, Lab Command, Detection &amp; Mitigation)</h3>
+
+      <h4>A. Credential Access Techniques</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Technique</th><th>Concept</th><th>Lab Verification / Command</th><th>Detection &amp; Mitigation</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>SAM / SYSTEM / SECURITY Dump</strong></td><td>Extract local NT hashes &amp; LSA secrets as Admin/SYSTEM.</td><td><code>reg save hklm\sam C:\Lab\sam.hiv</code> + <code>system.hiv</code> (or <code>secretsdump.py -sam ... -system ... LOCAL</code>)</td><td><strong>Detect:</strong> 4688/Sysmon 1 on <code>reg save</code>, Sysmon 11 <code>.hiv</code>.<br><strong>Mitigate:</strong> LAPS + limit local Admin.</td></tr>
+            <tr><td><strong>LSASS Memory Access</strong></td><td>Extract live NTLM hashes, Kerberos tickets, DPAPI keys from <code>lsass.exe</code>.</td><td>Lab check: verify PPL blocks dump via <code>procdump -ma lsass.exe</code> or <code>comsvcs.dll</code></td><td><strong>Detect:</strong> Sysmon <strong>10</strong> (ProcessAccess to <code>lsass.exe</code>).<br><strong>Mitigate:</strong> <strong>RunAsPPL + Credential Guard</strong>!</td></tr>
+            <tr><td><strong>DPAPI &amp; Cred Manager</strong></td><td>Decrypt saved browser/RDP/vault passwords using user Master Keys.</td><td><code>cmdkey /list</code> &amp; <code>vaultcmd /listcreds:"Windows Credentials" /all</code></td><td><strong>Detect:</strong> Access to <code>AppData\Roaming\Microsoft\Protect</code>.<br><strong>Mitigate:</strong> Ban saved RDP creds; use Credential Guard.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>B. Lateral Movement Techniques</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Technique</th><th>Protocol / Mechanism</th><th>Lab Command Example</th><th>Detection &amp; Mitigation</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Pass-the-Hash (PtH)</strong></td><td>Authenticate over SMB/WinRM/WMI using raw NT hash (no plaintext password needed!).</td><td><code>nxc smb 10.10.20.15 -u Admin -H &lt;NTHASH&gt;</code> (or Impacket <code>wmiexec.py -hashes :&lt;NT&gt;</code>)</td><td><strong>Detect:</strong> 4624 Type 3/9 with NTLM.<br><strong>Mitigate:</strong> LAPS, Protected Users group, Credential Guard.</td></tr>
+            <tr><td><strong>Pass-the-Ticket / Overpass-the-Hash</strong></td><td>Inject stolen Kerberos <code>.kirbi</code>/<code>.ccache</code> ticket (PtT) or trade NT/AES key for a real TGT (OPtH).</td><td><code>Rubeus.exe ptt /ticket:&lt;base64&gt;</code> then <code>dir \\srv01\c$</code></td><td><strong>Detect:</strong> 4768/4769 anomalies (RC4 vs AES, IP mismatch).<br><strong>Mitigate:</strong> Protected Users + Defender for Identity.</td></tr>
+            <tr><td><strong>WinRM / PowerShell Remoting</strong></td><td>Execute PowerShell remotely over TCP 5985/5986.</td><td><code>Enter-PSSession -ComputerName srv01 -Credential $cred</code></td><td><strong>Detect:</strong> WinRM Event 91 + <code>wsmprovhost.exe</code> spawning shells + 4104.<br><strong>Mitigate:</strong> Restrict WinRM firewall to Admin jump hosts.</td></tr>
+            <tr><td><strong>WMI / DCOM Execution</strong></td><td>Invoke <code>Win32_Process.Create</code> over RPC 135 (no service created!).</td><td><code>Invoke-CimMethod -ComputerName srv01 -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='whoami'}</code></td><td><strong>Detect:</strong> <code>WmiPrvSE.exe</code> or <code>mmc.exe</code> spawning <code>cmd/powershell</code> (Sysmon 1).<br><strong>Mitigate:</strong> Block RPC 135 between workstations.</td></tr>
+            <tr><td><strong>PSExec / SMB Service Exec</strong></td><td>Copy EXE to <code>ADMIN$</code>, create &amp; start remote service over SCM RPC.</td><td><code>PsExec.exe \\srv01 -s cmd.exe</code> (Sysinternals)</td><td><strong>Detect:</strong> <strong>7045/4697</strong> (new service) + <strong>5145</strong> (<code>ADMIN$</code>, <code>\pipe\svcctl</code>).<br><strong>Mitigate:</strong> Disable/firewall 445 laterally + LAPS.</td></tr>
+            <tr><td><strong>RDP &amp; Restricted Admin</strong></td><td>Interactive remote desktop (TCP 3389).</td><td><code>mstsc /v:10.10.20.15 /restrictedAdmin</code> (avoids sending plaintext/leaving creds on target!)</td><td><strong>Detect:</strong> 4624 Type 10 + TerminalServices 1149.<br><strong>Mitigate:</strong> MFA + NLA + Firewall + Restricted Admin / Remote Credential Guard.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>C. Persistence Techniques</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Technique</th><th>Scope</th><th>Lab Command Example</th><th>Detection &amp; Mitigation</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Registry Run Keys</strong></td><td>User logon (<code>HKCU</code> / <code>HKLM</code>)</td><td><code>reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v LabAgent /t REG_SZ /d "C:\Lab\agent.exe"</code></td><td><strong>Detect:</strong> Sysmon <strong>13</strong> on Run keys + Autoruns.<br><strong>Mitigate:</strong> AppLocker/WDAC blocking user-path EXEs.</td></tr>
+            <tr><td><strong>Scheduled Tasks</strong></td><td>Timed / Boot / Logon (<code>SYSTEM</code>)</td><td><code>schtasks /create /tn "LabSync" /tr "C:\Lab\agent.exe" /sc onlogon /ru SYSTEM</code></td><td><strong>Detect:</strong> Security <strong>4698</strong> + TaskScheduler 106.<br><strong>Mitigate:</strong> Least privilege + WDAC.</td></tr>
+            <tr><td><strong>Windows Services</strong></td><td>Boot background (<code>SYSTEM</code>)</td><td><code>sc create LabSvc binPath= "C:\Lab\svc.exe" start= auto</code></td><td><strong>Detect:</strong> System <strong>7045</strong> + Security <strong>4697</strong>.<br><strong>Mitigate:</strong> Admin tiering + WDAC.</td></tr>
+            <tr><td><strong>WMI Event Subscriptions</strong></td><td>Fileless CIM DB (<code>SYSTEM</code>)</td><td>Create <code>__EventFilter</code> + <code>CommandLineEventConsumer</code> + <code>__FilterToConsumerBinding</code></td><td><strong>Detect:</strong> Sysmon <strong>19, 20, 21</strong> + Autoruns WMI tab.<br><strong>Mitigate:</strong> Monitor <code>root\subscription</code>.</td></tr>
+            <tr><td><strong>COM Hijacking</strong></td><td>User logon / app launch</td><td>Override a CLSID in <code>HKCU\Software\Classes\CLSID\{GUID}\InprocServer32</code></td><td><strong>Detect:</strong> Sysmon <strong>12/13</strong> on <code>HKCU\...\CLSID</code> + Sysmon <strong>7</strong>.<br><strong>Mitigate:</strong> WDAC blocks unsigned DLLs.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Safe lab check: inspect active WinRM, WMI remote execution visibility, and Scheduled Tasks / Run keys.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># Check if WmiPrvSE recently spawned shells (detection hunt) &amp; check Run keys
+Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; ID=1} -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object {$_.Message -match 'WmiPrvSE|wsmprovhost'} | Select-Object TimeCreated, Message</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Returns any WMI/WinRM child process creations if Sysmon is active)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Whenever <code>WmiPrvSE.exe</code> (WMI) or <code>wsmprovhost.exe</code> (WinRM) spawns <code>cmd.exe</code> or <code>powershell.exe</code>, check the command line—that's the classic footprint of WMI/WinRM lateral movement!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>Attacker Playbook</h4>
+          <ul>
+            <li>Harvest local/domain creds &rarr; move laterally via WinRM/WMI/SMB/RDP to find a host holding a Domain Admin session &rarr; plant stealthy persistence (Scheduled Task / WMI / COM).</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>Defender Playbook</h4>
+          <ul>
+            <li>Hunt by <strong>behavior</strong>, not just file hashes: Sysmon <strong>10</strong> (LSASS), <strong>4624 Type 3</strong> + <strong>5145</strong> + <strong>7045</strong> (SMB/PSExec), <code>WmiPrvSE</code>/<code>wsmprovhost</code> child processes, and <strong>4698 / Sysmon 13 / 19–21</strong> (Persistence).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>Core Mitigations</h4>
+          <ul>
+            <li><strong>LAPS</strong> (kills local Pass-the-Hash reuse), <strong>Protected Users</strong> + <strong>Tiering</strong> (keeps Domain Admin creds off workstations), <strong>Credential Guard + PPL</strong> (protects LSASS), and <strong>Host Firewall</strong> blocking workstation-to-workstation 445/5985/135/3389.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Credential Access:</strong> Sysmon <code>10</code> (LSASS), Security <code>4656/4663</code>, <code>reg save</code> in <code>4688/Sysmon 1</code>.</li>
+        <li><strong>Lateral Movement:</strong> Target Security <code>4624 (Type 3/10)</code>, <code>4672</code>, <code>5140/5145</code>, <code>7045/4697</code>; Source Security <code>4648</code>.</li>
+        <li><strong>Persistence:</strong> Security <code>4698</code> (Task), System <code>7045</code> (Service), Sysmon <code>12/13</code> (Registry/COM), Sysmon <code>19/20/21</code> (WMI).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Renaming a persistence task to 'Microsoft Update' hides it from defenders." <strong>Reality:</strong> Defenders compare binary paths, signatures, and creation events (4698/7045)—not just friendly names.</li>
+        <li><strong>Misconception:</strong> "Using RDP normally leaves no trace on the target server." <strong>Reality:</strong> Normal RDP without Restricted Admin caches your credentials/tickets in the target server's LSASS memory—if that target server is already compromised, the attacker steals your Admin credentials immediately!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Credential Access</strong> targets SAM/SECURITY, LSASS RAM, and DPAPI/Credential Manager.</li>
+        <li><strong>Lateral Movement</strong> uses PtH/PtT over SMB, WinRM, WMI, DCOM, PSExec, and RDP.</li>
+        <li><strong>Persistence</strong> leverages Run keys, Scheduled Tasks, Services, WMI Subscriptions, and COM Hijacking.</li>
+        <li>Stop horizontal spread with <strong>LAPS + Host Firewall segmentation + Tiered Admin + Credential Guard</strong>.</li>
+        <li>Hunt relentlessly on <code>WmiPrvSE.exe</code>, <code>wsmprovhost.exe</code>, <code>7045</code>, <code>4698</code>, and <code>Sysmon 10/19–21</code>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does deploying Windows LAPS defeat local Administrator Pass-the-Hash across a fleet of 1,000 laptops?</summary><p>Because Pass-the-Hash works only if the target machine has the exact same local Admin password/NT hash. LAPS gives every computer a unique, randomly rotating local Administrator password.</p></details>
+      <details class="qa"><summary>Q2: You see wsmprovhost.exe spawning powershell.exe on a workstation at 3 AM. Which lateral movement protocol was used?</summary><p><strong>WinRM / PowerShell Remoting</strong> (TCP 5985/5986).</p></details>
+      <details class="qa"><summary>Q3: Why should admins use Remote Credential Guard or Restricted Admin mode when RDPing into untrusted/suspect servers?</summary><p>So their TGT or password/NT hash is never sent to or stored inside the remote server's LSASS memory.</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>

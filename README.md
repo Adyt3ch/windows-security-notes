@@ -74,6 +74,10 @@ Every chapter follows a consistent 9-part learning template:
 32. [Active Directory Enumeration (net, nltest, dsquery, PowerView, BloodHound & LDAP)](windows-security-notes.html#p6-ad-enum)
 33. [Active Directory Attacks: Kerberos, ACLs, GPO, DCSync, AD CS (ESC1–ESC13), Trusts & Persistence](windows-security-notes.html#p6-ad-attacks)
 34. [Entra ID (Azure AD) & Hybrid Identity Basics](windows-security-notes.html#p6-entra-hybrid)
+
+### Phase 7: Privilege Escalation & Post-Exploitation
+35. [Local Privilege Escalation (Services, Unquoted Paths, Permissions, DLL, Tokens, AlwaysInstallElevated, Creds & BYOVD)](windows-security-notes.html#p7-local-privesc)
+36. [Lateral Movement, Credential Access & Persistence (Concept, Lab Command, Detection & Mitigation)](windows-security-notes.html#p7-lateral-cred-persist)
 <!-- TOC_END -->
 
 ---
