@@ -4585,6 +4585,541 @@ TcpTestSucceeded : True</pre></div>
       <details class="qa"><summary>Q3: Which command shows the DNS cache right now, and which Sysmon Event ID records DNS queries permanently?</summary><p><code>ipconfig /displaydns</code> shows the live cache; <strong>Sysmon Event ID 22</strong> logs DNS queries permanently with the originating process.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 6: ACTIVE DIRECTORY
+         ============================================================ -->
+
+    <section class="ch" id="p6-ad-structure" data-group="Phase 6: Active Directory" data-title="Active Directory Structure, FSMO Roles &amp; DCs">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 6 · Active Directory</span>
+          <h2>31. Active Directory Structure, FSMO Roles &amp; Domain Controllers</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Active Directory (AD)</strong> is Microsoft's central identity and management database for corporate networks. Instead of creating separate usernames and passwords on 5,000 laptops, companies manage every user, computer, group, and security policy in one directory controlled by <strong>Domain Controllers (DCs)</strong>. AD is organized into logical containers—<strong>Forests</strong>, <strong>Domains</strong>, <strong>OUs (Organizational Units)</strong>, <strong>GPOs (Group Policy Objects)</strong>, and <strong>Trusts</strong>—plus physical network <strong>Sites</strong> and <strong>Replication</strong>, with 5 special leadership jobs called <strong>FSMO roles</strong>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Global Corporation</span>
+        A <strong>Forest</strong> is the entire corporate conglomerate (say, Acme Global—sharing one Master Blueprint called the Schema). A <strong>Domain</strong> is an individual country subsidiary (<code>us.acme.local</code>, <code>in.acme.local</code>). <strong>OUs</strong> are departments inside that country (HR, Finance, Servers) so managers can apply specific rules (<strong>GPOs</strong>) like "Lock screens after 5 minutes" only to Finance. <strong>Sites</strong> are physical office buildings connected by WAN links so branch offices sync cleanly (<strong>Replication</strong>), and <strong>Domain Controllers</strong> are the regional HR/security offices holding copies of the employee ledger (<code>NTDS.dit</code>).
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Managing thousands of Windows machines manually is impossible. AD provides Single Sign-On (Kerberos), centralized security rules (GPOs), and instant password/group synchronization across all offices worldwide.</p>
+
+      <h3>3. How it works in the background</h3>
+      <pre class="ascii">FOREST: corp.local  (True Security Boundary! Enterprise Admins rule the whole Forest)
+  |
+  +-- Root Domain: corp.local  (DC01 + NTDS.dit + SYSVOL)
+  |     |-- OU=Workstations    &lt;-- linked GPO: "Workstation Firewall Baseline"
+  |     |-- OU=IT_Admins       &lt;-- linked GPO: "Disable USB Storage"
+  |     +-- Child Domain: dev.corp.local (Two-way transitive Trust with corp.local)
+  |
+  +-- Trust (External / Forest) ---&gt; partner.local</pre>
+      <p>Every Domain Controller stores the full AD database in <code>C:\Windows\NTDS\ntds.dit</code> (containing every user, group, and NTLM/Kerberos password hash in the domain!) and shares GPO scripts/settings from <code>C:\Windows\SYSVOL\</code>.</p>
+
+      <h4>The 5 FSMO Roles (Flexible Single Master Operations) &amp; DC Types</h4>
+      <p>Normally, all DCs are equal peers (multi-master replication). However, five sensitive changes cannot happen in two places at once, so ONE specific DC holds each FSMO role:</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Role / Component</th><th>Scope</th><th>What It Does</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Schema Master</strong></td><td>Forest-wide (1 per Forest)</td><td>Controls changes to the AD object blueprint (adding new user/computer attributes).</td></tr>
+            <tr><td><strong>Domain Naming Master</strong></td><td>Forest-wide (1 per Forest)</td><td>Controls adding or removing domains in the forest.</td></tr>
+            <tr><td><strong>RID Master</strong></td><td>Domain-wide (1 per Domain)</td><td>Hands out blocks of unique RID numbers (500 at a time) to DCs so two DCs never create the same SID.</td></tr>
+            <tr><td><strong>PDC Emulator</strong></td><td>Domain-wide (1 per Domain)</td><td>Master time source (critical for Kerberos!), handles password changes immediately, locks accounts, edits GPOs.</td></tr>
+            <tr><td><strong>Infrastructure Master</strong></td><td>Domain-wide (1 per Domain)</td><td>Updates cross-domain group references (Note: shouldn't sit on a GC unless all DCs are GCs).</td></tr>
+            <tr><td><strong>Global Catalog (GC)</strong></td><td>Port 3268 / 3269</td><td>DC holding a full copy of its own domain plus a searchable partial copy of ALL domains in the forest.</td></tr>
+            <tr><td><strong>RODC (Read-Only DC)</strong></td><td>Branch offices</td><td>Holds a read-only AD copy caching only branch-user passwords (so physical theft doesn't leak the whole domain's hashes!).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Discover your Domain Controller, FSMO role holders, and domain trusts (run on a domain-joined PC).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>netdom query fsmo &amp; nltest /dsgetdc:%USERDNSDOMAIN%</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Schema master               dc01.corp.local
+Domain naming master        dc01.corp.local
+PDC                         dc01.corp.local
+RID pool manager            dc01.corp.local
+Infrastructure master       dc01.corp.local
+           DC: \\dc01.corp.local
+      Address: \\10.10.20.10
+     Dom Name: corp.local</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Identifies the exact DC holding the <strong>PDC Emulator</strong> and <strong>Schema Master</strong> (highest-priority targets for defenders to lock down, and key info in VAPT).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">View Forest, Domains, Sites, and Domain Controllers using the ActiveDirectory module (or RSAT).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ADForest | Select-Object Name, Domains, SchemaMaster; Get-ADDomainController -Filter * | Select-Object Name, IPv4Address, IsGlobalCatalog, IsReadOnly</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name       Domains                  SchemaMaster
+----       -------                  ------------
+corp.local {corp.local, dev.corp...} dc01.corp.local
+
+Name IPv4Address IsGlobalCatalog IsReadOnly
+---- ----------- --------------- ----------
+DC01 10.10.20.10            True      False</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Check whether any DC is an <code>IsReadOnly</code> RODC, how many domains share the forest, and all DC IP addresses.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>The Domain vs Forest Myth:</strong> Companies often assume a child domain (<code>dev.corp.local</code>) is isolated from the root domain (<code>corp.local</code>). In reality, the <strong>Forest is the true AD security boundary</strong>—child Domain Admins can escalate to Root Enterprise Admins via SID History / ExtraSids Golden Tickets!</li>
+            <li><strong>SYSVOL Password Hunting (GPP):</strong> Old Group Policy Preferences (<code>Groups.xml</code>) stored encrypted passwords with a publicly known AES key in SYSVOL!</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Event IDs <strong>5136 / 5137</strong> (Directory Service object modified/created) for GPO link changes or Schema changes.</li>
+            <li>Monitor Replication alerts (Event <strong>4662</strong> on DC for <code>DS-Replication-Get-Changes-All</code> from non-DC IPs).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Treat the <strong>entire AD Forest</strong> as one security boundary (use separate Forests—not child domains—for untrusted/DMZ environments).</li>
+            <li>Enforce Microsoft's <strong>Tiered Administration Model</strong>: Tier 0 (DCs, PKI, AD Connect) admins NEVER log onto Tier 1 servers or Tier 2 workstations!</li>
+            <li>Use <strong>RODCs</strong> in physically insecure branch offices.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>DC Database &amp; Shares:</strong> <code>C:\Windows\NTDS\ntds.dit</code> and <code>C:\Windows\SYSVOL\sysvol\&lt;domain&gt;\Policies\</code>.</li>
+        <li><strong>Directory Service Log (DC):</strong> Replication, NTDS, and AD database events.</li>
+        <li><strong>Security Log (DC):</strong> Events <code>5136</code> (AD object modified), <code>4741</code> (computer added), <code>4720</code> (user created).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "A Domain is an impenetrable security boundary." <strong>Reality:</strong> In Active Directory, the <strong>Forest</strong> is the security boundary. Two-way transitive trusts inside a forest mean compromising a child domain DC lets an attacker forge a trust ticket to compromise the root domain!</li>
+        <li><strong>Misconception:</strong> "Only Domain Admins can read Active Directory." <strong>Reality:</strong> By default, EVERY authenticated domain user (including low-privileged employees and service accounts) has read access to almost the entire AD directory (users, groups, computers, GPOs, SPNs)!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>AD organizes identities into <strong>Forests &rarr; Domains &rarr; OUs</strong>, managed via <strong>GPOs</strong> and <strong>Domain Controllers</strong>.</li>
+        <li>The <strong>Forest</strong> (not the Domain) is the true security boundary.</li>
+        <li>DCs store all domain credentials in <code>NTDS.dit</code> and GPO files in <code>SYSVOL</code>.</li>
+        <li>The 5 <strong>FSMO roles</strong> (Schema, Domain Naming, RID, PDC Emulator, Infrastructure) prevent split-brain conflicts.</li>
+        <li>Protect Tier 0 DCs strictly—if one writable DC falls, the entire domain falls.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why is a child domain (dev.corp.local) NOT a true security boundary away from corp.local?</summary><p>Because all domains in an AD Forest share a single Schema, Configuration partition, and implicit two-way transitive trust—a child Domain Admin can add Enterprise Admins' SID (<code>-519</code>) into a forged ticket's SID History to compromise the root domain.</p></details>
+      <details class="qa"><summary>Q2: Which FSMO role serves as the authoritative time server for Kerberos and handles urgent password updates?</summary><p>The <strong>PDC Emulator</strong>.</p></details>
+      <details class="qa"><summary>Q3: Which file on a Domain Controller holds every domain user's password hash?</summary><p><code>C:\Windows\NTDS\ntds.dit</code> (encrypted with the BootKey stored in the DC's <code>SYSTEM</code> registry hive).</p></details>
+    </section>
+
+    <section class="ch" id="p6-ad-enum" data-group="Phase 6: Active Directory" data-title="Active Directory Enumeration">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 6 · Active Directory</span>
+          <h2>32. Active Directory Enumeration (net, nltest, dsquery, PowerView, BloodHound &amp; LDAP)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Active Directory Enumeration</strong> is the process of mapping out users, groups, computers, Domain Controllers, trusts, Group Policies, and hidden permission paths (ACLs) inside an AD domain. Because AD allows any authenticated user to read directory objects by design, both defenders (auditing exposure) and VAPT testers (in authorized labs) can map an entire 10,000-user company from one standard employee laptop using built-in tools (<code>net</code>, <code>nltest</code>, <code>dsquery</code>, LDAP) or specialized tools (<strong>PowerView</strong> and <strong>BloodHound</strong>).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Reading the Building Floorplan &amp; Org Chart</span>
+        Imagine walking into a company with a visitor badge and seeing the complete employee phone directory, every department org chart, AND a map showing which employee happens to hold a spare key to the server room. Built-in <code>net</code> commands ask basic questions ("Who are the Domain Admins?"); <strong>PowerView</strong> runs detailed searches ("Which users have a password-never-expires flag or Kerberoastable SPN?"); and <strong>BloodHound</strong> draws a visual graph connecting all those tiny clues into the shortest attack path from User Alice to Domain Admin!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Outlook address books, Windows Explorer printer searches, and computers resolving group memberships all need fast read access to AD over LDAP. For security teams, running BloodHound defensively exposes hidden over-permissioned accounts before real attackers find them.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>Enumeration tools query Domain Controllers primarily over <strong>LDAP (TCP 389)</strong> / <strong>LDAPS (TCP 636)</strong>, <strong>SMB/SAMR (TCP 445)</strong>, and <strong>RPC (TCP 135)</strong>. Every AD object (User, Computer, Group, OU, GPO) has attributes like <code>sAMAccountName</code>, <code>memberOf</code>, <code>servicePrincipalName</code> (SPNs), <code>userAccountControl</code> (account flags), <code>adminCount</code>, and <code>nTSecurityDescriptor</code> (its ACL!). <strong>BloodHound</strong> collects these objects and local admin/session data using a collector (like <code>SharpHound</code>) into JSON files and loads them into a graph database (Neo4j) so you can query shortest paths in seconds.</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Built-in AD enumeration using net /domain, nltest, and dsquery (on domain-joined/RSAT hosts).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>net user /domain &amp; net group "Domain Admins" /domain &amp; nltest /domain_trusts</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Group name     Domain Admins
+Members
+-------------------------------------------------------------------------------
+Administrator            it_alice                 svc_backup
+
+CORP.LOCAL  corp.local  (Direct Outbound, Direct Inbound, Forest Root)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Always check <code>Domain Admins</code>, <code>Enterprise Admins</code>, and <code>Account Operators</code>—spotting a <code>svc_*</code> service account inside Domain Admins is a huge finding! <code>dsquery user -limit 0</code> or <code>dsquery * -filter "(servicePrincipalName=*)"</code> also works if RSAT/DC tools are present.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Zero-tool native LDAP query using [adsisearcher] to find Kerberoastable users (SPNs) and AS-REP Roastable accounts.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># Find user accounts with a ServicePrincipalName (Kerberoastable)
+$searcher = [adsisearcher]"(&amp;(objectCategory=person)(objectClass=user)(servicePrincipalName=*))"
+$searcher.FindAll() | ForEach-Object { $_.Properties["samaccountname"] }
+
+# Find users with "Do not require Kerberos preauthentication" (UAC flag 4194304)
+$asrep = [adsisearcher]"(&amp;(objectCategory=person)(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=4194304))"
+$asrep.FindAll() | ForEach-Object { $_.Properties["samaccountname"] }</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>krbtgt
+svc_mssql
+svc_http
+legacy_user</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Built-in <code>[adsisearcher]</code> needs NO external modules (no PowerView, no RSAT!) and uses pure LDAP. Exclude <code>krbtgt</code>; any human/service user with an SPN is Kerberoastable, and any user returned in the second query is AS-REP Roastable!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Common PowerView &amp; SharpHound concepts (for authorized VAPT labs).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># PowerView (Lab examples — requires importing PowerView.ps1 in authorized lab)
+# Get-DomainUser -SPN | Select-Object samaccountname, serviceprincipalname
+# Get-DomainComputer -Unconstrained | Select-Object dnshostname
+# Find-LocalAdminAccess
+# Find-DomainUserLocation -CheckAccess
+
+# SharpHound (BloodHound collector) lab command:
+# .\SharpHound.exe -c All --domain corp.local</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Collects Users, Groups, Computers, GPOs, ACLs, Trusts, and Active Sessions into a BloodHound ZIP)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> In BloodHound, focus on paths like <code>Shortest Paths to Domain Admins</code>, <code>WriteDacl</code>/<code>GenericAll</code> edges, <code>HasSession</code> (where admins are currently logged in), and <code>AdminTo</code> (where your user has local admin!).</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Zero-Noise LDAP Recon:</strong> Querying AD over LDAP as a normal domain user to find SPNs, constrained/unconstrained delegation, passwords accidentally placed in the <code>description</code> field, and weak ACLs.</li>
+            <li><strong>Session Enumeration (<code>NetSessionEnum</code> / SharpHound):</strong> Querying servers over SMB/RPC to see which Domain Admin is currently logged onto which workstation so the attacker knows where to pivot!</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Use <strong>Microsoft Defender for Identity (MDI)</strong> or DC LDAP auditing (Event 1644 / SIEM) to spot unusual LDAP sweeps (e.g., querying all users with <code>adminCount=1</code> or all <code>nTSecurityDescriptor</code> ACLs in seconds).</li>
+            <li>Detect <code>NetSessionEnum</code> / SAMR sweeps from workstations that aren't management servers.</li>
+            <li>Watch for <code>SharpHound</code> / <code>PowerView</code> execution via AMSI, PowerShell <strong>4104</strong>, and Sysmon <strong>1</strong>.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li><strong>Run BloodHound defensively first!</strong> Fix any unintended <code>GenericAll</code>/<code>WriteDacl</code>/<code>ForceChangePassword</code> edges and remove stale Domain Admin memberships.</li>
+            <li>Harden <code>NetSessionEnum</code> access using tools/policies (like <strong>NetCease</strong> / Windows 10+ stricter SAMR/NetSession defaults) so standard users cannot query who is logged onto servers.</li>
+            <li>NEVER store passwords or sensitive notes in AD user <code>description</code> or <code>info</code> attributes!</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4661 / 4662 (DC):</strong> SAMR/AD object access (can spike during aggressive enumeration).</li>
+        <li><strong>Directory Service Diagnostic Logging (Event ID 1644):</strong> Logs expensive/unusual LDAP queries sent to a Domain Controller when configured.</li>
+        <li><strong>Sysmon Event ID 1 / PowerShell 4104:</strong> Captures enumeration commands (<code>net user /domain</code>, <code>nltest</code>, <code>PowerView</code>, <code>SharpHound</code>).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Only attackers use BloodHound." <strong>Reality:</strong> Blue teams use BloodHound regularly to audit AD permission spaghetti—because AD ACLs are often too complex for human admins to audit manually.</li>
+        <li><strong>Misconception:</strong> "Removing PowerView stops AD enumeration." <strong>Reality:</strong> Built-in PowerShell <code>[adsisearcher]</code>, <code>net</code>, and Linux <code>ldapsearch</code> / <code>bloodhound-python</code> over the network perform the exact same LDAP queries!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Any domain user can read most Active Directory objects over LDAP (TCP 389).</li>
+        <li>Built-in recon tools: <code>net user /domain</code>, <code>net group /domain</code>, <code>nltest</code>, <code>dsquery</code>, and <code>[adsisearcher]</code>.</li>
+        <li><strong>PowerView</strong> automates targeted AD/ACL/session checks; <strong>BloodHound</strong> visualizes complete attack graphs.</li>
+        <li>Always check user <code>description</code> fields, SPNs, delegation flags, and ACL edges.</li>
+        <li>Defend by running BloodHound proactively, hardening SAMR/<code>NetSessionEnum</code>, and detecting abnormal LDAP sweeps.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You have a standard domain user shell with no external tools and AppLocker blocks PowerView. How can you still find Kerberoastable accounts natively?</summary><p>Use built-in .NET <code>[adsisearcher]</code> in PowerShell (or <code>dsquery</code> / native LDAP) filtering for <code>(&amp;(objectClass=user)(servicePrincipalName=*))</code>.</p></details>
+      <details class="qa"><summary>Q2: In BloodHound, what is the difference between a "HasSession" edge and an "AdminTo" edge?</summary><p><code>AdminTo</code> means User/Group A has local Administrator rights on Computer B. <code>HasSession</code> means User A currently has an active login session (and credentials/tokens in LSASS!) on Computer B.</p></details>
+      <details class="qa"><summary>Q3: Why should you NEVER write temporary passwords inside an Active Directory user's Description field?</summary><p>Because every authenticated user in the domain (and any compromised workstation) can read user <code>description</code> attributes over LDAP by default.</p></details>
+    </section>
+
+    <section class="ch" id="p6-ad-attacks" data-group="Phase 6: Active Directory" data-title="Active Directory Attacks (Kerberos, ACL, GPO, DCSync, AD CS ESC1-13, Trusts &amp; Persistence)">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 6 · Active Directory</span>
+          <h2>33. Active Directory Attacks: Kerberos, ACLs, GPO, DCSync, AD CS (ESC1–ESC13), Trusts &amp; Persistence</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Active Directory attacks rarely rely on software memory bugs—instead, they abuse <strong>built-in AD features, weak passwords, delegation trusts, object permissions (ACLs), Group Policies, replication rights (DCSync), and Enterprise Certificate Authorities (AD CS)</strong>. This chapter covers the complete modern AD attack playbook (for authorized labs and defensive engineering).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Abusing Office Rules Rather Than Picking Locks</span>
+        Instead of kicking down the vault door, an AD attacker reads the company rulebook: finding a service worker whose locker uses a 4-letter password (<strong>Kerberoasting</strong>), convincing a receptionist to vouch for someone without checking ID (<strong>Delegation</strong>), forging blank company ID badges with a stolen printer stamp (<strong>Golden Ticket / AD CS</strong>), or editing a company-wide memo (<strong>GPO abuse</strong>) so every computer follows their instructions!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Every feature below exists for real business reasons (single sign-on to SQL/web apps, automatic certificate enrollment, delegated IT helpdesk permissions, multi-DC replication). Misconfigurations turn those helpful features into Domain Admin escalation paths.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. Kerberos Attacks &amp; Delegation</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Attack</th><th>Precondition</th><th>How It Works Under the Hood</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Kerberoasting</strong></td><td>Any domain user + a user/service account with an SPN</td><td>Attacker sends <code>TGS-REQ</code> for the SPN; KDC returns a Service Ticket encrypted with that service account's NT/AES key; attacker cracks it offline (Hashcat mode 13100/19700).</td></tr>
+            <tr><td><strong>AS-REP Roasting</strong></td><td>User has <code>Do not require Kerberos preauthentication</code></td><td>Attacker sends <code>AS-REQ</code> for that user with NO password proof; KDC responds with an encrypted TGT chunk (<code>AS-REP</code>) encrypted with the user's hash—crackable offline!</td></tr>
+            <tr><td><strong>Unconstrained Delegation</strong></td><td>Computer/server has <code>TrustedForDelegation</code></td><td>Any user/admin who connects to that server sends their full <strong>TGT</strong> in the AP-REQ; LSASS caches that TGT in RAM so anyone who compromises that server steals Domain Admin TGTs! (Combined with PrinterBug/PetitPotam coercion against a DC!)</td></tr>
+            <tr><td><strong>Constrained Delegation (S4U2Self / S4U2Proxy)</strong></td><td>Account has <code>msDS-AllowedToDelegateTo</code></td><td>Server can impersonate ANY user (via S4U2Self + S4U2Proxy) ONLY to the specific target SPNs listed (note: SPN service class isn't always strictly enforced—<code>cifs</code> vs <code>http</code>!).</td></tr>
+            <tr><td><strong>RBCD (Resource-Based Constrained Delegation)</strong></td><td>Write rights on target computer's <code>msDS-AllowedToActOnBehalfOfOtherIdentity</code></td><td>Attacker creates/controls a computer account (default <code>ms-DS-MachineAccountQuota = 10</code>!) and adds it to the target computer's RBCD attribute, then uses S4U2Self/Proxy to get an Admin Service Ticket to that target!</td></tr>
+            <tr><td><strong>Golden Ticket</strong></td><td>Compromised <code>krbtgt</code> NTLM/AES256 hash</td><td>Forges a fake TGT for ANY user (real or fake!) with Domain Admin / Enterprise Admin SIDs—valid for up to 10 years unless <code>krbtgt</code> is rotated <strong>TWICE</strong>!</td></tr>
+            <tr><td><strong>Silver Ticket</strong></td><td>Compromised target server/service hash</td><td>Forges a fake Service Ticket (<code>TGS</code>) directly for one service (e.g., <code>cifs/filesrv</code>) without talking to the KDC at all (invisible to DC logs!).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>B. ACL Abuse, GPO Abuse, DCSync &amp; Trusts</h4>
+      <ul>
+        <li><strong>ACL / DACL Abuse:</strong> If User A has <code>GenericAll</code>, <code>GenericWrite</code>, <code>WriteDacl</code>, <code>WriteOwner</code>, or <code>ForceChangePassword</code> on User B / Group C / Computer D, User A can reset B's password, add themselves to Group C, add an SPN for targeted Kerberoasting, or configure RBCD / Shadow Credentials (<code>msDS-KeyCredentialLink</code>)!</li>
+        <li><strong>GPO Abuse:</strong> Having <code>Write</code>/<code>Edit</code> rights on a Group Policy Object (<code>GPO</code>) linked to an OU containing Domain Controllers or workstations lets an attacker push a malicious Scheduled Task / Immediate Task or startup script across all computers in that OU!</li>
+        <li><strong>DCSync:</strong> Having <code>DS-Replication-Get-Changes</code> + <code>DS-Replication-Get-Changes-All</code> (and <code>-In-Filtered-Set</code> for RODCs) on the domain root allows pretending to be a Domain Controller over RPC (<code>DRSUAPI</code>) and requesting any user's—or <code>krbtgt</code>'s—password hash remotely!</li>
+        <li><strong>Trusts (Intra-Forest &amp; Cross-Forest):</strong> Inside a forest, compromising a child domain gives the Trust Key / <code>krbtgt</code> to forge an Inter-Realm TGT with <code>extraSids = Enterprise Admins (S-1-5-21-&lt;root&gt;-519)</code>! Across external trusts, SID Filtering blocks extraSids unless SID History / Quarantine is disabled.</li>
+      </ul>
+
+      <h4>C. AD CS (Active Directory Certificate Services) — ESC1 through ESC13</h4>
+      <p>Enterprise Certificate Authorities issue X.509 certificates used for Smart Card / Kerberos PKINIT authentication. Misconfigured templates or CAs create instant Domain Admin paths:</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>ESC ID</th><th>Misconfiguration Name</th><th>How It Is Abused (Plain English)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>ESC1</strong></td><td>Client-Supplied SAN</td><td>Template allows client authentication AND lets the requester specify ANY <strong>Subject Alternative Name (SAN)</strong> (<code>CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT</code>)—request a cert as <code>Administrator</code> and authenticate as Domain Admin!</td></tr>
+            <tr><td><strong>ESC2</strong></td><td>Any Purpose / SubCA EKU</td><td>Template has <code>Any Purpose</code> EKU (or no EKU), usable for client auth or acting as a Subordinate CA.</td></tr>
+            <tr><td><strong>ESC3</strong></td><td>Certificate Request Agent</td><td>Two-step abuse: enroll in an Enrollment Agent template (<code>Certificate Request Agent</code> EKU), then request a cert <em>on behalf of</em> Domain Admin on another template.</td></tr>
+            <tr><td><strong>ESC4</strong></td><td>Vulnerable Template ACL</td><td>Low-priv user has <code>WriteDacl</code>/<code>WriteProperty</code>/<code>GenericAll</code> on a certificate template—temporarily turn on ESC1 flags, enroll as Admin, then revert!</td></tr>
+            <tr><td><strong>ESC5</strong></td><td>Vulnerable PKI Object ACL</td><td>Write rights on the CA server computer object, CA registry/files, or PKI AD containers (<code>NTAuthCertificates</code>, <code>AIA</code>).</td></tr>
+            <tr><td><strong>ESC6</strong></td><td>EDITF_ATTRIBUTESUBJECTALTNAME2</td><td>CA-wide flag letting ANY certificate template accept a custom <code>SAN=Administrator</code> request (partially mitigated since May 2022 KB5014754 Strong Cert Mapping unless legacy mode).</td></tr>
+            <tr><td><strong>ESC7</strong></td><td>Vulnerable CA ACLs</td><td>User has <code>ManageCA</code> (can flip ESC6 or enable templates) or <code>ManageCertificates</code> (can approve their own pending ESC1 request!).</td></tr>
+            <tr><td><strong>ESC8</strong></td><td>NTLM Relay to AD CS HTTP/HTTPS</td><td>Coercing a Domain Controller or admin via PetitPotam/PrinterBug and relaying NTLM to <code>http(s)://ca/certsrv</code> (lacking EPA) to mint a DC certificate, then DCSync!</td></tr>
+            <tr><td><strong>ESC9</strong></td><td>No Security Extension</td><td>Template has <code>CT_FLAG_NO_SECURITY_EXTENSION</code> (omits user SID from cert) + weak mapping: user changes another user's <code>dNSHostName</code>/<code>UPN</code> (if holding GenericWrite) to impersonate them!</td></tr>
+            <tr><td><strong>ESC10</strong></td><td>Weak Certificate Mapping</td><td>DC registry <code>StrongCertificateBindingEnforcement=0</code> or <code>CertificateMappingMethods</code> enables UPN-based weak mapping combined with GenericWrite on an account's UPN.</td></tr>
+            <tr><td><strong>ESC11</strong></td><td>ICPR RPC Relay (IF_ENFORCEENCRYPTICERTREQUEST unset)</td><td>Relaying NTLM directly over RPC (<code>ICertPassage</code>) to the CA when RPC packet encryption isn't enforced!</td></tr>
+            <tr><td><strong>ESC12</strong></td><td>Shell/File Access to CA YubiHSM/TPM Key</td><td>Weak permissions on CA private key storage or HSM config allowing extraction of the root CA signing key.</td></tr>
+            <tr><td><strong>ESC13</strong></td><td>Issuance Policy Linked to Privileged Group</td><td>Template links an Issuance Policy OID to an AD group (<code>msDS-OIDToGroupLink</code>): enrolling grants a cert/token acting as a member of that privileged group!</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>D. AD Persistence Techniques</h4>
+      <ul>
+        <li><strong>AdminSDHolder (SDProp):</strong> Every 60 minutes, the PDC Emulator copies the ACL of <code>CN=AdminSDHolder,CN=System</code> onto ALL protected groups (Domain Admins, etc.). Adding a backdoor user's <code>GenericAll</code> to AdminSDHolder auto-grants them rights over Domain Admins every hour!</li>
+        <li><strong>DSRM (Directory Services Restore Mode):</strong> Enabling DSRM logon on a DC (<code>DsrmAdminLogonBehavior=2</code>) creates a local recovery Admin backdoor on the DC.</li>
+        <li><strong>Skeleton Key / DCSSP / Custom Password Filter:</strong> Injecting into DC LSASS (requires DA) so a master password works for every user—noisy and caught by PPL/Credential Guard/MDI.</li>
+      </ul>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Inspect AD CS templates and Certificate Authorities cleanly using built-in certutil.exe.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>certutil -dump &amp; certutil -template</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Entry 0:
+  Name: CORP-DC-CA
+  Config: ca01.corp.local\CORP-DC-CA
+  Flags: EDITF_ATTRIBUTESUBJECTALTNAME2 (verify!) ...</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> In authorized VAPT, tools like <code>Certify.exe find /vulnerable</code> or Linux <code>certipy find -vulnerable</code> automatically flag ESC1–ESC13! With native <code>certutil</code>, look for <code>EDITF_ATTRIBUTESUBJECTALTNAME2</code> (ESC6) or templates with <code>ENROLLEE_SUPPLIES_SUBJECT</code> (ESC1).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Lab-only Kerberoasting / ACL / DCSync concept checks using native PowerShell or Rubeus/Impacket concepts.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># Request a TGS ticket natively for an SPN in PowerShell (lab verification)
+Add-Type -AssemblyName System.IdentityModel
+New-Object System.IdentityModel.Tokens.KerberosRequestorSecurityToken -ArgumentList "MSSQLSvc/sql01.corp.local:1433"
+klist</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Cached Tickets: (3)
+#1&gt; Server: MSSQLSvc/sql01.corp.local:1433 @ CORP.LOCAL
+    KerbTicket Encryption Type: RSADSI RC4-HMAC(NT)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Notice how any normal domain user can request a TGS in 2 lines of built-in .NET! In authorized labs, tools like <code>Rubeus.exe kerberoast</code>, <code>GetUserSPNs.py</code>, or <code>secretsdump.py</code> (DCSync) demonstrate impact safely.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>Summary of Top Attack Paths</h4>
+          <ul>
+            <li>Low-priv domain user &rarr; <strong>Kerberoasting / AS-REP Roasting / ESC1 / ESC8 / RBCD</strong> &rarr; Local Admin or Service Account &rarr; <strong>ACL / GPO / Unconstrained Delegation</strong> &rarr; <strong>DCSync</strong> &rarr; <strong>Golden Ticket / AdminSDHolder</strong>.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li><strong>Kerberoasting:</strong> DC Event ID <strong>4769</strong> with Ticket Encryption <code>0x17</code> (RC4) spikes from a single user/host.</li>
+            <li><strong>AS-REP Roasting:</strong> DC Event ID <strong>4768</strong> with Pre-Auth Type <code>0</code>.</li>
+            <li><strong>DCSync:</strong> DC Event ID <strong>4662</strong> requesting GUIDs <code>1131f6aa...</code> / <code>1131f6ad...</code> from a non-DC machine!</li>
+            <li><strong>Golden Ticket / AD CS:</strong> 4624/4672 with impossible ticket lifetimes (10 years) or missing 4768 TGT requests; CA Event IDs <strong>4886/4887</strong> showing unusual SAN requests.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Move service accounts to <strong>gMSAs</strong> (auto-rotating 120-char random passwords!) or 25+ char passphrases + enforce AES-only Kerberos.</li>
+            <li>Audit AD CS with <code>Certify</code>/<code>Locksmith</code>, enforce <strong>EPA + HTTPS</strong> (kill ESC8), enforce <code>StrongCertificateBindingEnforcement=2</code> (KB5014754), and set <code>ms-DS-MachineAccountQuota = 0</code> (stops easy RBCD!).</li>
+            <li>Rotate <code>krbtgt</code> <strong>twice</strong> (waiting &gt;10 hours between rotations) after any suspected Domain Admin breach.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>DC Security Log:</strong> <code>4768</code> (TGT / AS-REP), <code>4769</code> (TGS / Kerberoast), <code>4662</code> (DCSync replication &amp; ACL writes), <code>5136</code> (GPO/AD object edits, RBCD, AdminSDHolder), <code>4741</code> (machine account created for RBCD).</li>
+        <li><strong>AD CS Security Log:</strong> <code>4886</code> (cert requested), <code>4887</code> (cert issued—check Requester vs SAN!), <code>4899</code> (template updated).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Resetting <code>krbtgt</code> password once invalidates all Golden Tickets." <strong>Reality:</strong> Kerberos keeps the <em>previous</em> <code>krbtgt</code> key (N-1) active so existing tickets don't break—you MUST reset <code>krbtgt</code> <strong>TWICE</strong> (waiting at least one TGT lifetime, typically 10 hours, in between)!</li>
+        <li><strong>Misconception:</strong> "Setting <code>ms-DS-MachineAccountQuota = 0</code> stops all RBCD attacks." <strong>Reality:</strong> It stops random users from creating new computer accounts, which is great—but an attacker who already owns ANY existing computer account (e.g., compromised workstation) can still perform RBCD if they have write access to a target server's <code>msDS-AllowedToActOnBehalfOfOtherIdentity</code>!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Kerberoasting</strong> (4769 RC4) and <strong>AS-REP Roasting</strong> (4768 Pre-Auth 0) turn weak service/user passwords into offline hashes.</li>
+        <li><strong>Delegation</strong> (Unconstrained, Constrained, RBCD) lets servers impersonate admins unless restricted/Protected Users.</li>
+        <li><strong>ACL &amp; GPO abuse</strong> + <strong>DCSync</strong> (4662) let misconfigured rights escalate directly to full domain compromise.</li>
+        <li><strong>AD CS (ESC1–ESC13)</strong> is one of the fastest modern paths to Domain Admin; audit templates, CA flags, and HTTP/RPC relay (ESC8/11).</li>
+        <li>Harden with <strong>gMSAs, AES Kerberos, MachineAccountQuota=0, EPA on AD CS, Strong Cert Mapping</strong>, and double-rotate <code>krbtgt</code> post-incident.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why must defenders rotate the krbtgt account password TWICE after a Domain Admin compromise?</summary><p>Because Active Directory retains both the current and previous (N-1) <code>krbtgt</code> keys so active TGTs remain valid. Rotating once leaves Golden Tickets signed with the old key working until a second rotation overwrites the N-1 key.</p></details>
+      <details class="qa"><summary>Q2: What is the difference between AD CS ESC1 and ESC8?</summary><p><strong>ESC1</strong> abuses a misconfigured certificate template that allows any user to request a certificate with an arbitrary SAN (like <code>Administrator</code>). <strong>ESC8</strong> abuses an AD CS web enrollment endpoint lacking Channel Binding/EPA by relaying coerced NTLM authentication (e.g., from a DC) to obtain a valid certificate.</p></details>
+      <details class="qa"><summary>Q3: Which Event ID on a Domain Controller indicates a potential DCSync attack from a workstation IP?</summary><p>Security Event ID <strong>4662</strong> showing access to <code>DS-Replication-Get-Changes</code> / <code>DS-Replication-Get-Changes-All</code> initiated by a non-Domain Controller account/IP.</p></details>
+    </section>
+
+    <section class="ch" id="p6-entra-hybrid" data-group="Phase 6: Active Directory" data-title="Entra ID (Azure AD) &amp; Hybrid Identity Basics">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 6 · Active Directory</span>
+          <h2>34. Entra ID (Azure AD) &amp; Hybrid Identity Basics</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Microsoft Entra ID</strong> (formerly Azure Active Directory) is Microsoft's cloud identity platform for Microsoft 365, Azure, and SaaS web apps. Unlike on-premises Active Directory (which uses Kerberos, NTLM, LDAP, and GPOs), Entra ID uses modern web protocols (<strong>OAuth 2.0, OpenID Connect, SAML</strong>) and Device Management (<strong>Intune</strong>). Most enterprises run a <strong>Hybrid Identity</strong> setup linking their on-prem AD to Entra ID using <strong>Microsoft Entra Connect</strong>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Headquarters Passport Office + Airport E-Gates</span>
+        On-prem <strong>Active Directory</strong> is your company's physical headquarters badge system (Kerberos/LDAP). <strong>Entra ID</strong> is your cloud passport for airport lounges and web apps (M365, Teams, Azure Portal). <strong>Entra Connect</strong> is the sync courier connecting both offices so employees don't need two different passwords!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Remote employees access cloud apps like Microsoft 365, Salesforce, and Azure from coffee shops without a VPN back to the corporate office Domain Controller. Hybrid identity gives users one familiar username and password across both local Windows desktops and cloud SaaS apps.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Hybrid Sync Method</th><th>How Password Verification Works</th><th>VAPT / Security Implication</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Password Hash Sync (PHS)</strong></td><td>Entra Connect hashes the on-prem NT hash again (1000x PBKDF2-SHA256) and syncs it to Entra ID.</td><td><strong>Most resilient!</strong> Works even if on-prem DCs go offline; enables Entra ID Leaked Credential detection.</td></tr>
+            <tr><td><strong>Pass-Through Auth (PTA)</strong></td><td>On-prem PTA Agent installed on internal servers validates passwords against local DCs in real time.</td><td>If an attacker compromises a server running the PTA Agent, they can intercept cloud logins!</td></tr>
+            <tr><td><strong>AD FS (Federation)</strong></td><td>On-prem AD FS server signs SAML tokens for cloud logins using a Token-Signing Certificate.</td><td><strong>Golden SAML Risk:</strong> Stealing the AD FS token-signing cert lets attackers forge logins for ANY cloud user (even bypassing MFA if claims are forged)!</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>On a Windows 10/11 device that is <strong>Hybrid Joined</strong> or <strong>Entra Joined</strong>, Windows stores a <strong>Primary Refresh Token (PRT)</strong> protected by the hardware <strong>TPM 2.0</strong> chip to provide seamless Single Sign-On (SSO) to Microsoft 365 and Azure.</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check whether a Windows machine is Domain Joined, Hybrid Joined, or Entra Joined and inspect PRT/SSO status.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>dsregcmd /status</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>+----------------------------------------------------------------------+
+| Device State                                                         |
++----------------------------------------------------------------------+
+             AzureAdJoined : YES
+          EnterpriseJoined : NO
+              DomainJoined : YES
++----------------------------------------------------------------------+
+| SSO State                                                            |
++----------------------------------------------------------------------+
+                AzureAdPrt : YES</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>AzureAdJoined: YES</code> + <code>DomainJoined: YES</code> = Hybrid Joined! <code>AzureAdPrt: YES</code> means this device holds an active Single Sign-On Primary Refresh Token for cloud access!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Bridge On-Prem &harr; Cloud</h4>
+          <ul>
+            <li><strong>Entra Connect Server Compromise:</strong> The Entra Connect server holds a high-privilege <code>MSOL_...</code> account in on-prem AD that often has <strong>DCSync rights</strong>! Compromising Entra Connect = compromising the entire on-prem AD!</li>
+            <li><strong>Seamless SSO &amp; PRT Theft:</strong> Compromising the <code>AZUREADSSOACC$</code> computer hash on-prem lets attackers forge Kerberos tickets to cloud SSO; stealing a live <strong>PRT cookie</strong> from a user's Windows session hijacks their cloud SSO!</li>
+            <li><strong>AD FS Golden SAML:</strong> Stealing the AD FS token-signing private key to impersonate Global Admins in the cloud.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Entra ID Sign-in Logs for Impossible Travel, Legacy Auth, and Device Code Phishing.</li>
+            <li>Watch for <code>ROADtools</code> / <code>AADInternals</code> / Graph API mass recon or unexpected logins from <code>AZUREADSSOACC$</code> or Entra Connect servers.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Treat <strong>Entra Connect</strong> and <strong>AD FS</strong> servers as <strong>Tier 0</strong> assets (same security strictness as Domain Controllers!).</li>
+            <li>Use <strong>Cloud Sync / PHS</strong> instead of AD FS where possible, enforce <strong>MFA + Conditional Access</strong> (require Compliant/Trusted Devices!), and block Legacy Authentication.</li>
+            <li>Never sync on-prem Domain Admins to Entra ID Global Admins (keep cloud-only break-glass Global Admin accounts!).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Local Windows Log:</strong> <code>Microsoft-Windows-User Device Registration/Admin</code> and <code>AAD/Operational</code> (PRT issuance &amp; refresh errors).</li>
+        <li><strong>Entra ID Portal Logs:</strong> Sign-in Logs, Audit Logs, and Risky Users/Sign-ins (stored in cloud).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Our cloud Global Admins and on-prem Domain Admins are completely separate." <strong>Reality:</strong> If your Global Admins are synced from on-prem AD, or if Entra Connect has write/password-reset sync enabled, compromising on-prem AD can pivot straight into the cloud—and vice versa!</li>
+        <li><strong>Misconception:</strong> "An Entra-joined Windows laptop doesn't have local security risks." <strong>Reality:</strong> Stealing a user's live <strong>PRT</strong> or OAuth refresh token on the endpoint bypasses password prompts during that session unless Conditional Access requires compliant hardware/re-auth.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Entra ID</strong> manages cloud identities via OAuth/OIDC/SAML; on-prem <strong>AD</strong> uses Kerberos/NTLM/LDAP.</li>
+        <li><strong>Entra Connect</strong> bridges both via <strong>PHS</strong> (recommended), <strong>PTA</strong>, or <strong>AD FS</strong>.</li>
+        <li>Run <code>dsregcmd /status</code> to check Hybrid Join state and active <strong>PRT</strong> SSO status.</li>
+        <li>Always treat Entra Connect and AD FS as <strong>Tier 0</strong> (they often hold DCSync or token-signing keys!).</li>
+        <li>Enforce Conditional Access, MFA, and separate cloud-only Global Admin accounts.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why is the Microsoft Entra Connect server considered a Tier 0 asset just like a Domain Controller?</summary><p>Its sync service account (<code>MSOL_...</code>) typically holds <code>DS-Replication-Get-Changes</code> / <code>-All</code> (DCSync) permissions in on-prem AD and administrative sync permissions into Entra ID.</p></details>
+      <details class="qa"><summary>Q2: Which single built-in Windows command tells you whether a PC is Hybrid Joined and holds a Primary Refresh Token (PRT)?</summary><p><code>dsregcmd /status</code></p></details>
+      <details class="qa"><summary>Q3: Why do organizations migrate away from AD FS toward Password Hash Sync (PHS)?</summary><p>PHS eliminates on-prem AD FS servers whose token-signing certificates can be stolen for Golden SAML attacks, and enables cloud leaked-credential protection.</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>

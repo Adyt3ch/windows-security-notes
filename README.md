@@ -68,6 +68,12 @@ Every chapter follows a consistent 9-part learning template:
 28. [Core Windows Protocols: SMB, RPC, WinRM, RDP, WMI, DCOM, LDAP, DNS, DHCP, NetBIOS & LLMNR](windows-security-notes.html#p5-core-protocols)
 29. [NTLM & Kerberos Authentication Flows Step by Step](windows-security-notes.html#p5-ntlm-kerberos-flows)
 30. [Essential Windows Networking Commands](windows-security-notes.html#p5-net-commands)
+
+### Phase 6: Active Directory
+31. [Active Directory Structure, FSMO Roles & Domain Controllers](windows-security-notes.html#p6-ad-structure)
+32. [Active Directory Enumeration (net, nltest, dsquery, PowerView, BloodHound & LDAP)](windows-security-notes.html#p6-ad-enum)
+33. [Active Directory Attacks: Kerberos, ACLs, GPO, DCSync, AD CS (ESC1–ESC13), Trusts & Persistence](windows-security-notes.html#p6-ad-attacks)
+34. [Entra ID (Azure AD) & Hybrid Identity Basics](windows-security-notes.html#p6-entra-hybrid)
 <!-- TOC_END -->
 
 ---
