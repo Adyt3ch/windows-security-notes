@@ -1,0 +1,47 @@
+# Windows Internals & Security Notes (Beginner to Advanced VAPT)
+
+A complete, beginner-friendly, plain-English handbook on **Windows Internals, Security Architecture, Networking, Active Directory, Privilege Escalation, Detection Engineering, and Reverse Engineering** — written specifically from a **Vulnerability Assessment and Penetration Testing (VAPT)** and defensive security perspective.
+
+> **⚠️ Lab Only / Authorized Use Notice**
+> All tools, commands, and attack techniques documented in this repository are strictly for **isolated lab environments and authorized security testing / defensive learning**. Never run enumeration, exploitation, credential access, or lateral movement techniques against systems you do not own or do not have explicit written permission to test.
+
+---
+
+## How to Use These Notes
+
+1. Clone or download this repository.
+2. Open [`windows-security-notes.html`](windows-security-notes.html) directly in any modern web browser (works 100% offline — no server or internet connection required).
+3. Use the left sidebar to jump between phases and chapters, the search bar to filter topics, and the **Mark Complete** button on each chapter to track your learning progress.
+
+Every chapter follows a consistent 9-part learning template:
+1. **What is it?** (plain English + real-life analogy)
+2. **Why does it exist?**
+3. **How it works in the background** (step-by-step + flow/ASCII diagrams)
+4. **Commands to try** (labeled `CMD`, `PowerShell`, or `WinDbg`, with explanation, sample output, and what to look for)
+5. **Security view** (how attackers abuse it, how defenders detect it, how to harden it)
+6. **Event logs & artifacts**
+7. **Common mistakes and misconceptions**
+8. **Quick summary** (5 key takeaways)
+9. **Practice questions** (with expandable answers)
+
+---
+
+## Table of Contents
+
+<!-- TOC_START -->
+### Phase 1: Fundamentals
+1. [Windows Editions & Architecture Overview](windows-security-notes.html#p1-editions-arch)
+2. [NTFS File System (Permissions, ADS, VSS, Links & MFT)](windows-security-notes.html#p1-ntfs)
+3. [Windows Registry (Hives, Critical Keys, Inspect & Backup)](windows-security-notes.html#p1-registry)
+4. [Users, Groups, SIDs & Built-in Accounts](windows-security-notes.html#p1-users-sids)
+5. [Services, Scheduled Tasks, Startup Locations & WMI](windows-security-notes.html#p1-services-tasks-wmi)
+6. [Command Line Basics (CMD, PowerShell, Built-in Admin Tools)](windows-security-notes.html#p1-cli-basics)
+7. [Environment Variables, PATH & How Windows Finds Executables](windows-security-notes.html#p1-env-path)
+8. [Windows Event Logs (.evtx, Key Event IDs, Event Viewer, wevtutil & Get-WinEvent)](windows-security-notes.html#p1-event-logs)
+<!-- TOC_END -->
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

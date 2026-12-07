@@ -1,0 +1,1938 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windows Internals &amp; Security Notes — VAPT Handbook</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1c2128;
+    --border: #30363d;
+    --fg: #c9d1d9;
+    --fg-bright: #f0f6fc;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-soft: rgba(88, 166, 255, 0.14);
+    --green: #3fb950;
+    --green-soft: rgba(63, 185, 80, 0.14);
+    --amber: #d29922;
+    --amber-soft: rgba(210, 153, 34, 0.14);
+    --red: #f85149;
+    --red-soft: rgba(248, 81, 73, 0.14);
+    --purple: #bc8cff;
+    --purple-soft: rgba(188, 140, 255, 0.14);
+    --code-bg: #090d13;
+    --sidebar-w: 300px;
+    --header-h: 58px;
+    color-scheme: dark;
+  }
+
+  [data-theme="light"] {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --surface-2: #f0f3f6;
+    --border: #d0d7de;
+    --fg: #24292f;
+    --fg-bright: #1f2328;
+    --muted: #57606a;
+    --accent: #0969da;
+    --accent-soft: rgba(9, 105, 218, 0.10);
+    --green: #1a7f37;
+    --green-soft: rgba(26, 127, 55, 0.10);
+    --amber: #9a6700;
+    --amber-soft: rgba(154, 103, 0, 0.10);
+    --red: #cf222e;
+    --red-soft: rgba(207, 34, 46, 0.10);
+    --purple: #8250df;
+    --purple-soft: rgba(130, 80, 223, 0.10);
+    --code-bg: #f3f5f8;
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 18px); }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+  }
+
+  code, pre, .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+
+  /* Header */
+  .topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: var(--header-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 1rem;
+    z-index: 200;
+    gap: 0.75rem;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .menu-btn {
+    display: none;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 1rem;
+  }
+
+  .brand-title {
+    font-weight: 700;
+    font-size: 1rem;
+    color: var(--fg-bright);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-tag {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .search-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    padding: 0.38rem 0.7rem;
+    border-radius: 6px;
+    width: 240px;
+    font-size: 0.86rem;
+    outline: none;
+  }
+  .search-box:focus { border-color: var(--accent); }
+
+  .progress-pill {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  .btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    padding: 0.36rem 0.7rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--fg-bright); }
+
+  /* Layout */
+  .layout {
+    display: flex;
+    padding-top: var(--header-h);
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: fixed;
+    top: var(--header-h);
+    left: 0;
+    bottom: 0;
+    width: var(--sidebar-w);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 0.9rem 0.75rem 2rem;
+    z-index: 150;
+  }
+
+  .nav-group { margin-bottom: 0.9rem; }
+  .nav-group-title {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    font-weight: 700;
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 0.35rem;
+  }
+
+  .nav-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.36rem 0.55rem;
+    border-radius: 6px;
+    color: var(--fg);
+    text-decoration: none;
+    font-size: 0.83rem;
+    line-height: 1.35;
+    margin-bottom: 0.15rem;
+  }
+  .nav-link:hover { background: var(--surface-2); color: var(--fg-bright); }
+  .nav-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .nav-link.hidden { display: none; }
+  .nav-check {
+    font-size: 0.75rem;
+    color: var(--green);
+    min-width: 14px;
+    margin-top: 2px;
+  }
+
+  /* Main Content */
+  .main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    min-width: 0;
+    padding: 1.8rem 2.2rem 4rem;
+    max-width: 1120px;
+  }
+
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.5rem 1.75rem;
+    margin-bottom: 2rem;
+  }
+  .hero h1 { font-size: 1.7rem; color: var(--fg-bright); margin-bottom: 0.4rem; }
+  .hero p { color: var(--muted); margin-bottom: 0.8rem; }
+
+  /* Chapter Sections */
+  section.ch {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.75rem 1.9rem;
+    margin-bottom: 2rem;
+  }
+  section.ch.hidden { display: none; }
+
+  .ch-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+    flex-wrap: wrap;
+  }
+
+  .ch-group-badge {
+    display: inline-block;
+    font-size: 0.73rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    margin-bottom: 0.4rem;
+  }
+
+  .ch-header h2 {
+    font-size: 1.4rem;
+    color: var(--fg-bright);
+    line-height: 1.3;
+  }
+
+  .done-btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 0.35rem 0.75rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .done-btn.is-done {
+    background: var(--green-soft);
+    color: var(--green);
+    border-color: var(--green);
+  }
+
+  section.ch h3 {
+    font-size: 1.06rem;
+    color: var(--fg-bright);
+    margin: 1.45rem 0 0.55rem;
+    padding-left: 0.6rem;
+    border-left: 3px solid var(--accent);
+  }
+
+  section.ch h4 {
+    font-size: 0.95rem;
+    color: var(--fg-bright);
+    margin: 0.9rem 0 0.35rem;
+  }
+
+  section.ch p { margin-bottom: 0.75rem; }
+  section.ch ul, section.ch ol { margin: 0.4rem 0 0.85rem 1.4rem; }
+  section.ch li { margin-bottom: 0.3rem; }
+
+  code {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    padding: 0.1rem 0.35rem;
+    border-radius: 4px;
+    font-size: 0.86em;
+    color: var(--fg-bright);
+  }
+
+  /* Note Boxes */
+  .note {
+    border: 1px solid var(--border);
+    border-left-width: 4px;
+    border-radius: 6px;
+    padding: 0.85rem 1rem;
+    margin: 0.85rem 0;
+    background: var(--surface-2);
+    font-size: 0.93rem;
+  }
+  .note-title { font-weight: 700; margin-bottom: 0.25rem; display: block; color: var(--fg-bright); }
+  .note.analogy { border-left-color: var(--purple); background: var(--purple-soft); }
+  .note.info { border-left-color: var(--accent); background: var(--accent-soft); }
+  .note.tip { border-left-color: var(--green); background: var(--green-soft); }
+  .note.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .note.danger { border-left-color: var(--red); background: var(--red-soft); }
+
+  /* Command Blocks */
+  .cmd {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 0.9rem 0;
+    background: var(--code-bg);
+  }
+
+  .cmd-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.48rem 0.8rem;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .cmd-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+
+  .shell {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 0.12rem 0.48rem;
+    border-radius: 4px;
+    letter-spacing: 0.04em;
+  }
+  .shell.cmd-shell { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber); }
+  .shell.ps-shell { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
+  .shell.windbg-shell { background: var(--purple-soft); color: var(--purple); border: 1px solid var(--purple); }
+
+  .cmd-desc { font-size: 0.84rem; color: var(--fg); font-weight: 500; }
+
+  .copy-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    padding: 0.22rem 0.6rem;
+    border-radius: 5px;
+    font-size: 0.76rem;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .copy-btn.copied { border-color: var(--green); color: var(--green); }
+
+  .cmd pre {
+    padding: 0.8rem 1rem;
+    overflow-x: auto;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    color: var(--fg-bright);
+    margin: 0;
+  }
+  .cmd pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  .cmd-out {
+    border-top: 1px dashed var(--border);
+    padding: 0.65rem 1rem;
+    background: rgba(127, 127, 127, 0.04);
+    font-size: 0.82rem;
+  }
+  .cmd-out-label {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.3rem;
+  }
+  .cmd-out pre {
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.81rem;
+  }
+
+  .cmd-watch {
+    border-top: 1px solid var(--border);
+    padding: 0.5rem 1rem;
+    background: var(--surface-2);
+    font-size: 0.83rem;
+    color: var(--fg);
+  }
+  .cmd-watch strong { color: var(--green); }
+
+  /* Tables */
+  .tbl-wrap { overflow-x: auto; margin: 0.85rem 0; }
+  table.tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+  }
+  table.tbl th, table.tbl td {
+    border: 1px solid var(--border);
+    padding: 0.55rem 0.75rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.tbl th {
+    background: var(--surface-2);
+    color: var(--fg-bright);
+    font-weight: 700;
+  }
+  table.tbl tr:nth-child(even) td { background: rgba(127, 127, 127, 0.03); }
+
+  /* Flow Step Diagrams */
+  .flow {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0.9rem 0;
+  }
+  .flow-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0.65rem 0.9rem;
+  }
+  .flow-num {
+    min-width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.8rem;
+    margin-top: 1px;
+  }
+  .flow-body strong { color: var(--fg-bright); display: block; font-size: 0.92rem; }
+  .flow-body span { font-size: 0.86rem; color: var(--fg); }
+  .flow-arrow {
+    text-align: center;
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 0.85rem;
+    line-height: 1;
+  }
+
+  /* ASCII Diagrams */
+  pre.ascii {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.95rem 1.1rem;
+    overflow-x: auto;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--fg-bright);
+    margin: 0.85rem 0;
+  }
+
+  /* Security Cards */
+  .sec-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 0.85rem;
+    margin: 0.75rem 0;
+  }
+  .sec-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    background: var(--surface-2);
+  }
+  .sec-card h4 { margin-top: 0; font-size: 0.92rem; }
+  .sec-card.attack h4 { color: var(--red); }
+  .sec-card.detect h4 { color: var(--amber); }
+  .sec-card.harden h4 { color: var(--green); }
+
+  /* Practice Questions */
+  details.qa {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.55rem 0.85rem;
+    margin: 0.45rem 0;
+    background: var(--surface-2);
+  }
+  details.qa summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--fg-bright);
+    font-size: 0.9rem;
+  }
+  details.qa p {
+    margin: 0.5rem 0 0.1rem;
+    font-size: 0.88rem;
+    color: var(--fg);
+  }
+
+  @media (max-width: 920px) {
+    .menu-btn { display: inline-block; }
+    .sidebar { transform: translateX(-100%); transition: transform 0.2s ease; }
+    .sidebar.open { transform: translateX(0); }
+    .main { margin-left: 0; padding: 1.1rem 1rem 3rem; }
+    .search-box { width: 150px; }
+    .brand-tag { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <button class="menu-btn" id="menuBtn" aria-label="Toggle Menu">&#9776;</button>
+    <span class="brand-title">Windows Internals &amp; Security Notes</span>
+    <span class="brand-tag">VAPT Edition</span>
+  </div>
+  <div class="top-actions">
+    <input type="search" class="search-box" id="searchBox" placeholder="Filter chapters or topics...">
+    <span class="progress-pill" id="progressPill">0 / 0 done</span>
+    <button class="btn" id="themeBtn">Light Mode</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main" id="main">
+    <div class="hero">
+      <h1>Windows Internals &amp; Security Handbook (Beginner to Advanced VAPT)</h1>
+      <p>Plain-English, step-by-step notes explaining how Windows works under the hood, how attackers abuse features in authorized labs, how defenders detect activity in logs, and how to harden systems.</p>
+      <div class="note warn">
+        <span class="note-title">Lab Only / Authorized Testing Notice</span>
+        All commands, attack explanations, and post-exploitation concepts in this guide are strictly for isolated lab environments and authorized penetration testing. Never test systems without explicit written permission. Items marked <em>(verify on your system)</em> can vary slightly across Windows 10, Windows 11, and Windows Server builds.
+      </div>
+    </div>
+
+    <!-- ============================================================
+         PHASE 1: FUNDAMENTALS
+         ============================================================ -->
+
+    <section class="ch" id="p1-editions-arch" data-group="Phase 1: Fundamentals" data-title="Windows Editions &amp; Architecture Overview">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>1. Windows Editions &amp; Architecture Overview</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows is an operating system, which is the master software that manages your computer's hardware (CPU, RAM, disk, network) and lets apps run safely. Windows comes in different <strong>editions</strong> (like Home, Pro, Enterprise, and Server) that unlock different security and management tools. Under the hood, Windows uses an <strong>architecture</strong> split into 32-bit vs. 64-bit hardware support and two strict privilege zones: <strong>User Mode</strong> (where normal apps run) and <strong>Kernel Mode</strong> (where the core OS and hardware drivers run).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Secured Bank Building</span>
+        Think of Windows like a bank. <strong>User Mode</strong> is the public lobby where customers (your apps like Chrome or Notepad) stand. They cannot walk straight into the vault or touch the cash directly; they must ask a teller (a system call) to do it for them. <strong>Kernel Mode</strong> is the secure back room and vault where only trusted bank staff (the Windows kernel and signed drivers) work. If a customer misbehaves in the lobby, security kicks them out (the app crashes), and the bank stays open. If a bank staff member causes a disaster inside the vault, the entire bank shuts down (a Blue Screen of Death, or BSOD).
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Without separation between User Mode and Kernel Mode, any buggy or malicious app could overwrite memory belonging to another program, turn off antivirus software, or destroy disk data directly. Splitting the OS into privilege rings protects stability and security. Editions exist so home users get a simple setup while companies get advanced enterprise controls like BitLocker disk encryption, Active Directory domain join, Group Policy, and Credential Guard.</p>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Edition</th><th>Target User</th><th>Key Security &amp; Admin Features</th><th>VAPT Relevance</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Windows Home</strong></td><td>Personal laptops</td><td>Basic Defender, BitLocker Device Encryption (limited)</td><td>No Local Group Policy (<code>gpedit.msc</code>), cannot join Active Directory, no RDP server</td></tr>
+            <tr><td><strong>Windows Pro</strong></td><td>Power users &amp; SMBs</td><td>BitLocker, Group Policy, Domain Join, Hyper-V, RDP Host</td><td>Common on small corporate workstations</td></tr>
+            <tr><td><strong>Windows Enterprise</strong></td><td>Large organizations</td><td>Credential Guard, AppLocker/WDAC, DirectAccess, Defender for Endpoint integration</td><td>Harder target; expect WDAC, HVCI, and PPL protections</td></tr>
+            <tr><td><strong>Windows Server</strong></td><td>Servers &amp; DCs</td><td>Active Directory DS, DNS, DHCP, IIS, Hyper-V, AD CS</td><td>Primary high-value targets (Domain Controllers, file servers, web servers)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>3. How it works in the background</h3>
+      <p>Modern CPUs enforce hardware privilege levels called <strong>protection rings</strong>. Windows uses two rings: <strong>Ring 3</strong> for User Mode and <strong>Ring 0</strong> for Kernel Mode. Most modern PCs run <strong>64-bit (x64 / AMD64)</strong> Windows, which can address huge amounts of RAM and includes extra hardware security features like PatchGuard (Kernel Patch Protection, which stops anyone from modifying the running kernel). To keep old 32-bit apps working on 64-bit Windows, Microsoft created <strong>WOW64</strong> (Windows 32-bit on Windows 64-bit), a translation layer that redirects 32-bit apps to <code>C:\Windows\SysWOW64</code> instead of <code>C:\Windows\System32</code>.</p>
+
+      <pre class="ascii">+------------------------------------------------------------------------+
+|  USER MODE (Ring 3) - Isolated per process, own private virtual memory |
+|                                                                        |
+|  [notepad.exe]     [chrome.exe]     [services.exe]    [lsass.exe]      |
+|        |                 |                |                 |          |
+|        +--------+--------+----------------+-----------------+          |
+|                 v                                                      |
+|    Win32 APIs (kernel32.dll, user32.dll, advapi32.dll)                 |
+|                 |                                                      |
+|                 v                                                      |
+|    Native API (ntdll.dll) ---> executes CPU "syscall" instruction      |
++=================|======================================================+
+                  |  Mode Transition (Ring 3 -> Ring 0)
++=================v======================================================+
+|  KERNEL MODE (Ring 0) - Shared memory space, full hardware access      |
+|                                                                        |
+|  Executive &amp; Kernel (ntoskrnl.exe)  |  Hardware Abstraction (hal.dll)  |
+|  Win32k Graphics (win32k.sys)       |  File/Net/AV Drivers (*.sys)     |
++------------------------------------------------------------------------+</pre>
+
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>App Requests Action</strong><span>A User Mode program calls a friendly Win32 API like <code>CreateFileW</code> inside <code>kernel32.dll</code>.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>Native Stub Prepares Syscall</strong><span><code>kernel32.dll</code> passes the request to <code>ntdll.dll</code>, which puts a system call number into a CPU register and runs the <code>syscall</code> instruction.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>CPU Switches to Ring 0</strong><span>The CPU jumps into <code>ntoskrnl.exe</code> (Kernel Mode), checks the process's access token (permissions), and talks to the disk driver.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>Result Returned to Ring 3</strong><span>The kernel returns a handle (a safe reference number) or an error code back to the app in User Mode.</span></div></div>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Display OS edition, build number, architecture, and hotfixes.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>systeminfo | findstr /B /C:"OS Name" /C:"OS Version" /C:"System Type"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>OS Name:                   Microsoft Windows 11 Enterprise
+OS Version:                10.0.22631 N/A Build 22631
+System Type:               x64-based PC</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Check the exact Edition (Home vs Pro vs Enterprise vs Server), Build number (to check patch level), and whether it is <code>x64-based PC</code> or <code>ARM64</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check OS edition, architecture, and whether the current process is 64-bit.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>[Environment]::Is64BitOperatingSystem; [Environment]::Is64BitProcess; (Get-ComputerInfo).WindowsProductName</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>True
+True
+Windows 11 Enterprise</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> If <code>Is64BitOperatingSystem</code> is <code>True</code> but <code>Is64BitProcess</code> is <code>False</code>, you are running inside a 32-bit WOW64 shell, which hides 64-bit <code>System32</code> files unless you use <code>Sysnative</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">List loaded kernel drivers (Ring 0 modules) on the system.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>driverquery /v | more</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Module Name  Display Name           Driver Type   Start Mode State
+============ ====================== ============= ========== =======
+WdFilter     Microsoft Defender...  File System   Boot       Running
+storvsc      storvsc                Kernel        Manual     Stopped</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Look for security drivers (like <code>WdFilter</code>, CrowdStrike <code>csagent</code>, Sysmon <code>SysmonDrv</code>) and third-party hardware drivers that might be outdated or vulnerable.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Edition gaps:</strong> Targeting Home/Pro systems lacking Credential Guard or AppLocker.</li>
+            <li><strong>WOW64 confusion:</strong> Dropping 32-bit vs 64-bit payloads to bypass poorly written 32-bit security hooks, or hiding in <code>SysWOW64</code>.</li>
+            <li><strong>Vulnerable drivers (BYOVD):</strong> Loading an old, legitimately signed kernel driver to gain Ring 0 access and blind EDR (Endpoint Detection and Response) tools.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor driver loads via Security Event ID <strong>4697</strong> (service installed), System Event ID <strong>7045</strong>, and Sysmon Event ID <strong>6</strong> (Driver Loaded).</li>
+            <li>Track unexpected 32-bit shells spawning from 64-bit Office or browser processes.</li>
+            <li>Inventory OS build numbers to catch unpatched hosts missing security updates.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Standardize corporate endpoints on <strong>64-bit Windows Enterprise</strong> (or Pro with modern baselines) to enable VBS, HVCI, and Credential Guard.</li>
+            <li>Enable Microsoft's <strong>Vulnerable Driver Blocklist</strong> to stop known bad Ring 0 drivers from loading.</li>
+            <li>Apply monthly Patch Tuesday updates promptly.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>System Log (<code>System.evtx</code>):</strong> Event ID <code>6005</code>/<code>6009</code> (OS version logged at boot), Event ID <code>7045</code> (new kernel driver or service installed), Event ID <code>1001</code> (BugCheck/BSOD crash dump info).</li>
+        <li><strong>Sysmon Log:</strong> Event ID <code>6</code> records every kernel driver loaded along with its SHA256 hash and digital signature status.</li>
+        <li><strong>Crash Dumps:</strong> <code>C:\Windows\MEMORY.DMP</code> and <code>C:\Windows\Minidump\</code> store kernel memory after a BSOD (can contain sensitive secrets if unprotected).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "<code>System32</code> holds 32-bit files and <code>SysWOW64</code> holds 64-bit files." <strong>Reality:</strong> It is the exact opposite! On 64-bit Windows, <code>C:\Windows\System32</code> holds 64-bit binaries, and <code>C:\Windows\SysWOW64</code> holds 32-bit binaries.</li>
+        <li><strong>Misconception:</strong> "Administrators run in Kernel Mode." <strong>Reality:</strong> Even an Administrator or <code>SYSTEM</code> process runs in User Mode (Ring 3) unless it explicitly loads a kernel driver into Ring 0.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Windows splits execution into <strong>User Mode (Ring 3)</strong> for apps and <strong>Kernel Mode (Ring 0)</strong> for the OS core and drivers.</li>
+        <li><strong>x64 Windows</strong> runs 64-bit binaries from <code>System32</code> and redirects 32-bit apps through <strong>WOW64</strong> to <code>SysWOW64</code>.</li>
+        <li><strong>Enterprise &amp; Server</strong> editions unlock critical security features (Credential Guard, AppLocker, AD) missing in Home.</li>
+        <li><strong>PatchGuard</strong> protects the 64-bit kernel from unauthorized patching, pushing attackers toward signed vulnerable drivers (BYOVD).</li>
+        <li>Check OS edition, build, and architecture early in any VAPT engagement using <code>systeminfo</code> or <code>Get-ComputerInfo</code>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You are in a 32-bit cmd.exe shell on 64-bit Windows and look inside C:\Windows\System32. Which binaries do you actually see?</summary><p>Because of WOW64 file system redirection, Windows silently redirects your 32-bit process to <code>C:\Windows\SysWOW64</code>, so you see 32-bit binaries. To reach true 64-bit System32 from a 32-bit process, use the virtual path <code>C:\Windows\Sysnative</code>.</p></details>
+      <details class="qa"><summary>Q2: Why does a crashing app usually just close, while a buggy driver causes a Blue Screen of Death (BSOD)?</summary><p>Apps run in isolated User Mode (Ring 3) with private virtual memory, so the kernel can safely terminate them. Drivers run in shared Kernel Mode (Ring 0) with direct hardware access; a fault there risks corrupting the entire OS, so Windows intentionally halts via a BSOD.</p></details>
+      <details class="qa"><summary>Q3: Which Sysmon Event ID helps defenders spot a BYOVD (Bring Your Own Vulnerable Driver) attack?</summary><p>Sysmon Event ID <strong>6</strong> (Driver Loaded), which logs the driver path, file hash, and signature status.</p></details>
+    </section>
+
+    <section class="ch" id="p1-ntfs" data-group="Phase 1: Fundamentals" data-title="NTFS File System">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>2. NTFS File System (Permissions, ADS, VSS, Links &amp; MFT)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>NTFS (New Technology File System)</strong> is the default file system used by modern Windows drives to store, organize, and protect files. Unlike older file systems like FAT32, NTFS tracks who is allowed to touch each file (<strong>permissions</strong>), records every change in a master catalog called the <strong>MFT (Master File Table)</strong>, lets a single file hide extra hidden data forks called <strong>ADS (Alternate Data Streams)</strong>, supports snapshots called <strong>Shadow Copies</strong>, and allows shortcuts at the file-system level called <strong>junctions</strong> and <strong>symlinks</strong>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Smart Warehouse Catalog</span>
+        Imagine a huge warehouse. A basic warehouse (FAT32) just puts boxes on shelves with no locks. <strong>NTFS</strong> is a high-security warehouse: the <strong>MFT</strong> is the master ledger listing every single box's shelf number, owner, and timestamps; <strong>NTFS permissions</strong> are keycard locks on each room and box; an <strong>Alternate Data Stream (ADS)</strong> is a secret compartment taped to the bottom of a normal box; <strong>Junctions/Symlinks</strong> are signposts saying "the files you want are actually in Room B"; and <strong>Volume Shadow Copies</strong> are polaroid photos taken every night so you can restore yesterday's boxes.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Multi-user operating systems need a file system that stops User A from reading User B's private files, recovers cleanly after a power outage (via NTFS journaling), handles huge drives and files over 4 GB, and supports advanced OS features like file compression, encryption (EFS), and point-in-time backups.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>Every file and folder on an NTFS volume has at least one 1,024-byte entry inside the hidden <code>$MFT</code> file. Small files (under ~700 bytes) can fit completely inside the MFT record itself (called <strong>resident</strong> files). Larger files store pointers inside the MFT pointing to disk clusters elsewhere on the drive (<strong>non-resident</strong>).</p>
+      <ul>
+        <li><strong>NTFS Permissions:</strong> Stored in each file's security descriptor. Permissions include Full Control (<code>F</code>), Modify (<code>M</code>), Read &amp; Execute (<code>RX</code>), Read (<code>R</code>), and Write (<code>W</code>). By default, files inherit permissions from their parent folder.</li>
+        <li><strong>Alternate Data Streams (ADS):</strong> A normal file stores its visible content in an unnamed stream called <code>:$DATA</code>. You can attach extra named streams like <code>notes.txt:secret.txt</code>. Windows Explorer hides ADS size and content, though browsers use an ADS named <code>Zone.Identifier</code> to mark files downloaded from the internet ("Mark of the Web").</li>
+        <li><strong>Reparse Points (Junctions &amp; Symlinks):</strong> A <strong>Symbolic Link (Symlink)</strong> can point to a file or folder (local or network UNC path) and requires privilege (or Developer Mode) to create. A <strong>Directory Junction</strong> points only to a local folder and can be created by standard users—making it heavily used in privilege escalation tricks. A <strong>Hard Link</strong> points two filenames directly to the exact same MFT record on the same drive.</li>
+        <li><strong>Volume Shadow Copies (VSS):</strong> Managed by the Volume Shadow Copy Service, snapshots live in the protected <code>System Volume Information</code> folder and let Windows restore previous versions of files—including locked files like <code>SAM</code> and <code>NTDS.dit</code> if an attacker has admin rights.</li>
+      </ul>
+
+      <pre class="ascii">MFT Record #4821 (report.txt)
++-------------------------------------------------------------------+
+| $STANDARD_INFORMATION : Timestamps (Created, Modified, Accessed)  |
+| $FILE_NAME            : "report.txt", Parent Folder MFT Reference |
+| $SECURITY_DESCRIPTOR  : Owner + DACL (Who can Read/Write/Execute) |
+| $DATA (unnamed)       : "Quarterly sales..." (Visible in Explorer)|
+| $DATA ("Zone.Identifier"): "[ZoneTransfer]\nZoneId=3" (Hidden ADS)|
++-------------------------------------------------------------------+</pre>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Inspect NTFS permissions on a file or folder.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>icacls C:\Tools</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>C:\Tools BUILTIN\Administrators:(I)(OI)(CI)(F)
+         NT AUTHORITY\SYSTEM:(I)(OI)(CI)(F)
+         BUILTIN\Users:(I)(OI)(CI)(RX)
+         NT AUTHORITY\Authenticated Users:(I)(M)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Dangerous write permissions granted to low-privileged groups! Look for <code>Users:(M)</code>, <code>Users:(F)</code>, <code>Users:(W)</code>, <code>Authenticated Users:(M)</code>, or <code>Everyone:(F)</code>. <code>(OI)</code> = Object Inherit, <code>(CI)</code> = Container Inherit, <code>(I)</code> = Inherited.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Create and list Alternate Data Streams (ADS) in a lab folder.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>echo visible data &gt; demo.txt &amp; echo hidden note &gt; demo.txt:secret &amp; dir /r demo.txt</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>07/12/2026  11:40 AM                15 demo.txt
+                                    14 demo.txt:secret:$DATA</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Normal <code>dir</code> only shows <code>15 demo.txt</code>. Adding <code>/r</code> reveals hidden streams like <code>demo.txt:secret:$DATA</code> or <code>file.exe:Zone.Identifier:$DATA</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Read Alternate Data Streams using PowerShell.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-Item .\demo.txt -Stream *; Get-Content .\demo.txt -Stream secret</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>FileName: C:\Lab\demo.txt
+Stream   Length
+------   ------
+:$DATA       15
+secret       14
+
+hidden note</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Any unexpected stream name other than <code>:$DATA</code> or <code>Zone.Identifier</code> warrants investigation.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">List Volume Shadow Copies (requires Administrator).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>vssadmin list shadows</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Contents of shadow copy set ID: {a1b2c3d4-...}
+   Shadow Copy ID: {e5f6a7b8-...}
+   Original Volume: (C:)\\?\Volume{...}\
+   Shadow Copy Volume: \\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy1</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> The <code>Shadow Copy Volume</code> path. Administrators (or attackers who gain admin rights) can read locked files like <code>SAM</code> or <code>SYSTEM</code> directly from that path; ransomware often tries to delete these shadows.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Find junctions and symbolic links inside a directory.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>dir /AL /S C:\Users</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>07/12/2026  10:00 AM    &lt;JUNCTION&gt;     My Documents [C:\Users\Lab\Documents]</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>&lt;JUNCTION&gt;</code> or <code>&lt;SYMLINK&gt;</code> entries pointing to unexpected system folders (common in arbitrary file write/delete privilege escalation bugs).</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Weak Folder ACLs:</strong> Replacing a service executable or dropping a malicious DLL in a folder writable by <code>Users</code> or <code>Authenticated Users</code>.</li>
+            <li><strong>Hiding in ADS:</strong> Hiding scripts, configs, or payloads inside Alternate Data Streams so basic file listings miss them.</li>
+            <li><strong>Shadow Copy Theft or Deletion:</strong> Admins copying <code>SAM</code>/<code>NTDS.dit</code> from VSS, or ransomware running <code>vssadmin delete shadows /all /quiet</code>.</li>
+            <li><strong>Junction Abuse:</strong> Trick a high-privilege service writing to a user-writable folder into overwriting a protected system file via a junction.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Alert immediately on <code>vssadmin delete shadows</code>, <code>wmic shadowcopy delete</code>, or PowerShell shadow deletion (Event ID <strong>4688</strong> / Sysmon <strong>1</strong>).</li>
+            <li>Scan for unusual ADS via <code>Get-Item -Stream *</code> and Sysmon Event ID <strong>15</strong> (FileCreateStreamHash).</li>
+            <li>Run automated ACL audits on <code>C:\Program Files</code>, custom service folders, and root folders like <code>C:\</code> (where standard users can create new subfolders!).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Remove write/create permissions for <code>Users</code> and <code>Authenticated Users</code> from custom application folders under <code>C:\</code>.</li>
+            <li>Restrict Volume Shadow Copy access and enable Defender Controlled Folder Access / ASR rules.</li>
+            <li>Enable <strong>NTFS Auditing</strong> (SACL) on sensitive folders so unauthorized access attempts generate Security Event ID <strong>4663</strong>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 15 (FileCreateStreamHash):</strong> Fires whenever a named Alternate Data Stream is created (catches browser downloads and ADS hiding).</li>
+        <li><strong>Security Event ID 4663:</strong> Object access attempt (when folder auditing SACL is configured).</li>
+        <li><strong><code>$MFT</code>, <code>$LogFile</code>, and <code>$UsnJrnl</code>:</strong> NTFS forensic artifacts recording file creations, renames, timestamps, and deletions.</li>
+        <li><strong>System / Application VSS Events:</strong> Event ID <code>8222</code>/<code>8193</code> (Volume Shadow Copy errors or provider activity), and Event ID <code>7036</code> (Volume Shadow Copy service start/stop).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Files inside C:\Program Files are always safe." <strong>Reality:</strong> Default folders in <code>Program Files</code> are safe, but installers for third-party tools often weaken folder ACLs so standard users can modify files inside.</li>
+        <li><strong>Misconception:</strong> "Creating a new folder directly in <code>C:\</code> requires Admin." <strong>Reality:</strong> By default on Windows, <code>Authenticated Users</code> can create new folders directly at the root of <code>C:\</code> (Append Data permission)!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>NTFS uses the <strong>MFT</strong> as a master database of every file, folder, timestamp, and permission on the disk.</li>
+        <li><strong>ACLs</strong> control who can read, write, modify, or execute files; weak ACLs in service folders are a top privilege escalation bug.</li>
+        <li><strong>ADS</strong> lets files carry hidden streams (used legitimately for <code>Zone.Identifier</code> and abused to hide data).</li>
+        <li><strong>Junctions &amp; Symlinks</strong> redirect file paths at the file-system level; standard users can create junctions.</li>
+        <li><strong>Shadow Copies (VSS)</strong> hold snapshots of locked files—targeted by both credential dumpers and ransomware.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You run icacls on C:\CustomApp and see BUILTIN\Users:(OI)(CI)(M). Why is this dangerous for a VAPT test?</summary><p><code>(M)</code> means Modify permission, and <code>(OI)(CI)</code> means it applies to all files and subfolders. Any standard user can rename or replace executables/DLLs inside <code>C:\CustomApp</code>—leading to privilege escalation if a service or admin runs them.</p></details>
+      <details class="qa"><summary>Q2: Which command reveals Alternate Data Streams attached to files in CMD?</summary><p><code>dir /r</code> in CMD, or <code>Get-Item &lt;file&gt; -Stream *</code> in PowerShell.</p></details>
+      <details class="qa"><summary>Q3: Why do attackers delete Volume Shadow Copies during ransomware attacks, and how do defenders catch it early?</summary><p>They delete them so victims cannot easily restore encrypted files from local backups. Defenders catch it by alerting on processes running <code>vssadmin.exe</code>, <code>wmic.exe</code>, or <code>wbadmin.exe</code> with <code>delete</code> arguments (Event ID 4688 / Sysmon 1).</p></details>
+    </section>
+
+    <section class="ch" id="p1-registry" data-group="Phase 1: Fundamentals" data-title="Windows Registry">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>3. Windows Registry (Hives, Critical Keys, Inspect &amp; Backup)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>The <strong>Windows Registry</strong> is a central, hierarchical database where Windows and installed programs store configuration settings, hardware profiles, user preferences, startup commands, and even encrypted password hashes. It looks like a tree of folders (called <strong>keys</strong>) containing name-data pairs (called <strong>values</strong>). Top-level branches are called <strong>hives</strong>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: The Building's Master Control Binder</span>
+        On Linux, settings live in hundreds of separate text files inside <code>/etc</code>. Windows instead puts almost every setting into one giant structured binder called the <strong>Registry</strong>. Each section divider is a <strong>Hive</strong> (one divider for machine-wide rules, one divider for the current user's desktop preferences), each folder tab is a <strong>Key</strong>, and each line written inside is a <strong>Value</strong>.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Having a single fast, structured database lets Windows look up settings quickly, apply permissions (ACLs) per key so standard users cannot alter system-wide settings, and separate machine-wide settings from individual user preferences cleanly.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>The Registry has five root trees you see in Registry Editor (<code>regedit.exe</code>), though physically they map to binary files stored on disk (mostly in <code>C:\Windows\System32\config\</code> and each user's profile folder). Notice that <code>HKCR</code> and <code>HKCC</code> are just shortcuts (views) into <code>HKLM</code> and <code>HKCU</code>.</p>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Root Hive</th><th>Short Name</th><th>Backing File on Disk</th><th>What It Stores</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>HKEY_LOCAL_MACHINE</code></td><td><code>HKLM</code></td><td><code>System32\config\SAM, SECURITY, SOFTWARE, SYSTEM</code></td><td>Machine-wide hardware, OS settings, services, installed apps, local password hashes (SAM)</td></tr>
+            <tr><td><code>HKEY_CURRENT_USER</code></td><td><code>HKCU</code></td><td><code>C:\Users\&lt;User&gt;\NTUSER.DAT</code> (+ <code>UsrClass.dat</code>)</td><td>Settings for the currently logged-in user (wallpaper, MRU history, user Run keys)</td></tr>
+            <tr><td><code>HKEY_USERS</code></td><td><code>HKU</code></td><td>All loaded <code>NTUSER.DAT</code> files + <code>.DEFAULT</code></td><td>Profiles for every user currently loaded (including <code>S-1-5-18</code> for SYSTEM)</td></tr>
+            <tr><td><code>HKEY_CLASSES_ROOT</code></td><td><code>HKCR</code></td><td>Merged view of <code>HKLM\SOFTWARE\Classes</code> &amp; <code>HKCU\...\Classes</code></td><td>File associations (<code>.txt</code> opens Notepad) and COM object CLSIDs</td></tr>
+            <tr><td><code>HKEY_CURRENT_CONFIG</code></td><td><code>HKCC</code></td><td>Pointer to <code>HKLM\SYSTEM\CurrentControlSet\Hardware Profiles\Current</code></td><td>Current hardware profile (display/printers at boot)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>High-Value Registry Keys for VAPT &amp; Forensics</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Registry Path</th><th>Purpose / Security Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>HKLM\SAM</code> &amp; <code>HKLM\SECURITY</code></td><td>Local user NTLM hashes (SAM) and LSA secrets/cached domain creds (SECURITY). Locked by the kernel while Windows runs; readable only by <code>SYSTEM</code> (or via Volume Shadow Copy / offline backup).</td></tr>
+            <tr><td><code>HKLM\SYSTEM</code></td><td>Contains the <strong>BootKey</strong> needed to decrypt SAM/LSA secrets, plus network config and Windows Services.</td></tr>
+            <tr><td><code>HKLM\SYSTEM\CurrentControlSet\Services</code></td><td>Every Windows service and driver: its <code>ImagePath</code>, <code>Start</code> mode, and <code>ObjectName</code> (account it runs as).</td></tr>
+            <tr><td><code>HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run</code> (and <code>RunOnce</code>)</td><td>Programs that auto-start for <strong>every user</strong> at login (also exists under <code>HKCU\...</code> for just the current user, and under <code>WOW6432Node</code> for 32-bit apps).</td></tr>
+            <tr><td><code>HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon</code></td><td>Controls login helpers like <code>Shell</code> (<code>explorer.exe</code>) and <code>Userinit</code>—prime persistence targets.</td></tr>
+            <tr><td><code>HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options</code> (IFEO)</td><td>Allows attaching a <code>Debugger</code> executable to any program name; abused for persistence/bypass.</td></tr>
+            <tr><td><code>HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU</code></td><td>Forensic artifact listing commands recently typed into the Windows Run box (<code>Win+R</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Query machine-wide auto-run startup programs.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>reg query HKLM\Software\Microsoft\Windows\CurrentVersion\Run</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run
+    SecurityHealth    REG_EXPAND_SZ    %windir%\system32\SecurityHealthSystray.exe
+    OneDrive          REG_SZ           "C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Unrecognized executables, scripts running from <code>C:\Users\Public</code>, <code>AppData</code>, or <code>Temp</code>, or encoded PowerShell commands.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Inspect both HKLM and HKCU Run keys cleanly as PowerShell objects.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run","HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>SecurityHealth : %windir%\system32\SecurityHealthSystray.exe
+PSPath         : Microsoft.PowerShell.Core\Registry::HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Any entry pointing to a binary in a user-writable path, or missing quotes around paths with spaces.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Safely back up a non-locked registry key to a .reg text file (use a lab path).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>reg export HKCU\Software\Microsoft\Windows\CurrentVersion\Run C:\Lab\hkcu_run_backup.reg /y</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>The operation completed successfully.</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Always export a key before testing modifications in a lab so you can restore it with <code>reg import</code>. (Note: <code>reg save</code> saves raw binary hives like <code>SAM</code>/<code>SYSTEM</code> when run as Admin—a classic credential access indicator!).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check permissions (ACL) on a sensitive service registry key.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>(Get-Acl "HKLM:\SYSTEM\CurrentControlSet\Services\Spooler").Access | Select-Object IdentityReference, RegistryRights</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>IdentityReference         RegistryRights
+-----------------         --------------
+NT AUTHORITY\SYSTEM       FullControl
+BUILTIN\Administrators    FullControl
+BUILTIN\Users             ReadKey</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> If <code>BUILTIN\Users</code> or <code>Authenticated Users</code> has <code>FullControl</code> or <code>SetValue</code> on a service key, a normal user can change its <code>ImagePath</code> to escalate privileges!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Persistence:</strong> Adding entries to <code>Run</code>/<code>RunOnce</code>, modifying <code>Winlogon\Userinit</code>, or setting an IFEO <code>Debugger</code>.</li>
+            <li><strong>Credential Theft:</strong> Running <code>reg save hklm\sam</code>, <code>hklm\system</code>, and <code>hklm\security</code> as Admin to extract offline password hashes and LSA secrets.</li>
+            <li><strong>Privilege Escalation:</strong> Modifying service <code>ImagePath</code> keys with weak ACLs, or abusing <code>AlwaysInstallElevated</code> if enabled in both <code>HKLM</code> and <code>HKCU</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Enable Sysmon Event IDs <strong>12, 13, 14</strong> (Registry Create/Delete, Value Set, Rename) to watch Run keys, Services, IFEO, and Winlogon.</li>
+            <li>Alert on <code>reg.exe save</code> targeting <code>sam</code>, <code>system</code>, or <code>security</code> (Event ID <strong>4688</strong> / Sysmon <strong>1</strong>).</li>
+            <li>Enable Windows Registry Auditing (Object Access) on sensitive keys to generate Security Event ID <strong>4657</strong> (registry value modified).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Keep Registry ACLs strict; audit third-party service keys under <code>HKLM\SYSTEM\CurrentControlSet\Services</code>.</li>
+            <li>Disable Remote Registry service (<code>RemoteRegistry</code>) unless strictly needed by management tools.</li>
+            <li>Set <code>AlwaysInstallElevated</code> to <code>0</code> (disabled) and restrict standard users from running <code>regedit.exe</code> via AppLocker/GPO if appropriate.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4657:</strong> A registry value was modified (requires Audit Registry policy + SACL on the key).</li>
+        <li><strong>Sysmon Event IDs 12, 13, 14:</strong> Registry object added/deleted (12), registry value set (13), registry key/value renamed (14).</li>
+        <li><strong>Transaction Logs (<code>.LOG1</code>, <code>.LOG2</code>):</strong> Stored beside hive files in <code>System32\config\</code>; forensicators parse them to recover recently changed keys.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "<code>HKLM\SAM</code> is completely empty when I open Regedit as Administrator." <strong>Reality:</strong> It looks empty because the permissions deny even Administrators by default—only <code>NT AUTHORITY\SYSTEM</code> has read access to the live <code>SAM</code> key.</li>
+        <li><strong>Misconception:</strong> "<code>HKCU</code> is one shared folder for all users." <strong>Reality:</strong> <code>HKCU</code> is just a dynamic link to the currently logged-in user's <code>HKU\&lt;SID&gt;</code> hive backed by their personal <code>NTUSER.DAT</code> file.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>The Windows Registry is a tree database of <strong>hives</strong>, <strong>keys</strong>, and <strong>values</strong> backed by binary files on disk.</li>
+        <li><code>HKLM</code> holds machine-wide config (including <code>SAM</code>, <code>SECURITY</code>, <code>SYSTEM</code>, <code>SOFTWARE</code>); <code>HKCU</code> holds the active user's settings.</li>
+        <li>Attackers heavily use <code>Run</code> keys, <code>Services</code>, <code>Winlogon</code>, and <code>IFEO</code> for persistence and privilege escalation.</li>
+        <li>Dumping <code>SAM</code> + <code>SYSTEM</code> via <code>reg save</code> is a classic local credential-dumping technique.</li>
+        <li>Monitor registry changes with <strong>Sysmon 12/13/14</strong> and <strong>Security 4657</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does an attacker dumping HKLM\SAM also need to dump HKLM\SYSTEM?</summary><p>The password hashes inside <code>SAM</code> are encrypted with a system key (the BootKey / SysKey) stored across keys inside the <code>SYSTEM</code> hive. Without <code>SYSTEM</code>, you cannot decrypt <code>SAM</code>.</p></details>
+      <details class="qa"><summary>Q2: Where on disk are a normal user's HKCU Registry settings stored?</summary><p>Inside <code>C:\Users\&lt;Username&gt;\NTUSER.DAT</code> (and <code>AppData\Local\Microsoft\Windows\UsrClass.dat</code>).</p></details>
+      <details class="qa"><summary>Q3: What happens if a standard user has SetValue rights on HKLM\SYSTEM\CurrentControlSet\Services\MyApp?</summary><p>The user can change the service's <code>ImagePath</code> value to point to a malicious binary; when the service restarts (often as <code>SYSTEM</code>), their payload executes with elevated privileges.</p></details>
+    </section>
+
+    <section class="ch" id="p1-users-sids" data-group="Phase 1: Fundamentals" data-title="Users, Groups, SIDs &amp; Built-in Accounts">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>4. Users, Groups, SIDs &amp; Built-in Accounts</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Every person, computer, and group in Windows has an account. Internally, Windows does not identify accounts by their display name (like "Alice" or "Administrators") because names can be changed. Instead, Windows assigns each account a unique, permanent ID number called a <strong>SID (Security Identifier)</strong>. Windows also includes special <strong>built-in accounts</strong> (like <code>Administrator</code>, <code>SYSTEM</code>, <code>LocalService</code>, and <code>NetworkService</code>) used to run the OS and background services.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Passport Number vs. Name</span>
+        People can change their legal name, so a government tracks you by a permanent <strong>Social Security / Passport Number</strong>. In Windows, the username is your name tag, and the <strong>SID</strong> is your permanent passport number. Even if an admin renames the <code>Administrator</code> account to <code>Bob</code>, its SID still ends in <code>-500</code>, so Windows always knows it is the built-in admin!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Using permanent SIDs instead of usernames ensures permissions don't break when an account is renamed, and ensures that if an account is deleted and a new user is given the same name, the new user gets a brand-new SID and does NOT inherit the old user's file access. Built-in service accounts exist to follow the <strong>Principle of Least Privilege</strong>—so a web server or printer service doesn't need full God-mode <code>SYSTEM</code> rights.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>A standard Windows SID looks like: <code>S-1-5-21-3623811015-3361044348-30300820-1001</code>. Each part means something specific:</p>
+      <pre class="ascii">S  -  1  -  5  -  21-3623811015-3361044348-30300820  -  1001
+|     |     |     \_______________________________/      |
+|     |     |                     |                      +-- RID (Relative ID):
+|     |     |                     |                          500 = Built-in Admin
+|     |     |                     |                          501 = Guest
+|     |     |                     |                          1000+ = Regular users/groups
+|     |     |                     +-- Machine or Domain Identifier
+|     |     +-- Identifier Authority (5 = NT Authority)
+|     +-- Revision (always 1)
++-- Literal "S" (Security Identifier)</pre>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Account / Group</th><th>Well-Known SID / RID</th><th>Privilege Level</th><th>What It Does</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>NT AUTHORITY\SYSTEM</strong> (LocalSystem)</td><td><code>S-1-5-18</code></td><td>Highest local OS privilege</td><td>Core OS services &amp; tasks. More local power than Administrator (can read SAM, act as the machine on AD network).</td></tr>
+            <tr><td><strong>NT AUTHORITY\LocalService</strong></td><td><code>S-1-5-19</code></td><td>Low (like standard user)</td><td>Runs local services that need no network credentials (presents anonymously on the network).</td></tr>
+            <tr><td><strong>NT AUTHORITY\NetworkService</strong></td><td><code>S-1-5-20</code></td><td>Low locally, machine identity on network</td><td>Runs services like DNS/IIS; authenticates to remote servers using the computer's AD account (<code>COMPUTER$</code>).</td></tr>
+            <tr><td><strong>NT SERVICE\TrustedInstaller</strong></td><td><code>S-1-5-80-956008885-...</code></td><td>Owns core OS files</td><td>Protects Windows files in <code>C:\Windows</code> so even Admins can't accidentally overwrite system DLLs.</td></tr>
+            <tr><td><strong>Built-in Administrator</strong></td><td>Ends in RID <code>-500</code></td><td>Full local/domain admin</td><td>Created at install (often disabled on workstations, active on Servers/DCs). Exempt from UAC prompts by default unless Admin Approval Mode is set.</td></tr>
+            <tr><td><strong>BUILTIN\Administrators</strong></td><td><code>S-1-5-32-544</code></td><td>Local Admin Group</td><td>Members can manage the machine, install software, and elevate via UAC.</td></tr>
+            <tr><td><strong>BUILTIN\Backup Operators</strong></td><td><code>S-1-5-32-551</code></td><td>High-risk privilege group</td><td>Grants <code>SeBackupPrivilege</code> &amp; <code>SeRestorePrivilege</code>—can read/write almost any file on disk including <code>SAM</code>/<code>NTDS.dit</code>!</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">View your current username, SID, groups, and security privileges.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>whoami /user &amp; whoami /groups</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>USER INFORMATION
+----------------
+User Name      SID
+============== ==============================================
+labpc\analyst  S-1-5-21-1982736450-1122334455-998877665-1001
+
+GROUP INFORMATION
+-----------------
+Group Name                        Type             SID          Attributes
+================================= ================ ============ ==================================================
+Everyone                          Well-known group S-1-1-0      Mandatory group, Enabled by default, Enabled group
+BUILTIN\Administrators            Alias            S-1-5-32-544 Group used for deny only
+NT AUTHORITY\Authenticated Users  Well-known group S-1-5-11     Mandatory group, Enabled by default, Enabled group</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Notice <code>BUILTIN\Administrators</code> says <code>Group used for deny only</code> when running in a standard non-elevated shell (that's UAC holding back admin rights until you click "Run as Administrator"). Also look for high-risk groups like <code>Backup Operators</code>, <code>DnsAdmins</code>, or <code>Remote Management Users</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">List all local user accounts and check members of the Administrators group.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>net user &amp; net localgroup Administrators</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>User accounts for \\LABPC
+-------------------------------------------------------------------------------
+Administrator            DefaultAccount           Guest
+analyst                  WDAGUtilityAccount
+
+Alias name     Administrators
+Members
+-------------------------------------------------------------------------------
+Administrator
+analyst</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Unexpected user accounts (potential attacker backdoors), active <code>Guest</code> accounts, or domain groups nested inside local <code>Administrators</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List local users with Enabled status, last logon, and full SIDs.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-LocalUser | Select-Object Name, Enabled, LastLogon, SID</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name               Enabled LastLogon           SID
+----               ------- ---------           ---
+Administrator        False                     S-1-5-21-...-500
+analyst               True 07-12-2026 09:15:10 S-1-5-21-...-1001
+Guest                False                     S-1-5-21-...-501</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Whether the built-in <code>Administrator</code> (RID 500) is enabled, and any account with a recent suspicious <code>LastLogon</code>.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Local Admin Persistence:</strong> Creating a hidden local user and adding it to <code>Administrators</code> or <code>Remote Desktop Users</code>.</li>
+            <li><strong>Service Account Escalation:</strong> Compromising a service running as <code>LocalService</code> or <code>NetworkService</code>—both often hold <code>SeImpersonatePrivilege</code>, which lets attackers escalate to <code>SYSTEM</code> in labs!</li>
+            <li><strong>RID 500 Targeting:</strong> Trying the built-in local Administrator hash across many machines (Pass-the-Hash) if companies reuse the same local admin password.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Alert on Security Event ID <strong>4720</strong> (user created), <strong>4732</strong> (user added to local group like Administrators), and <strong>4722</strong> (account enabled).</li>
+            <li>Monitor unexpected logins using local RID <code>-500</code> accounts on workstations.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Deploy <strong>Windows LAPS</strong> (Local Administrator Password Solution) so every workstation gets a unique, auto-rotating local admin password.</li>
+            <li>Keep daily users as Standard Users (not local Administrators) and disable the <code>Guest</code> account.</li>
+            <li>Minimize membership in privileged built-in groups like <code>Backup Operators</code> and <code>Print Operators</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4720:</strong> A user account was created.</li>
+        <li><strong>Security Event ID 4726:</strong> A user account was deleted.</li>
+        <li><strong>Security Event ID 4732 / 4733:</strong> A member was added to / removed from a security-enabled local group.</li>
+        <li><strong>Security Event ID 4624:</strong> Successful logon—records the exact Logon SID and user SID (e.g., <code>S-1-5-18</code> for SYSTEM).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Renaming Administrator to SecAdmin stops attackers." <strong>Reality:</strong> Attackers and tools look up the account by SID ending in <code>-500</code>, regardless of its name.</li>
+        <li><strong>Misconception:</strong> "<code>LocalService</code> and <code>NetworkService</code> are as powerful as <code>SYSTEM</code>." <strong>Reality:</strong> Both are low-privileged accounts; however, they often have <code>SeImpersonatePrivilege</code>, which can be abused to become <code>SYSTEM</code> if a service is compromised.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Windows identifies every account permanently by its <strong>SID</strong>, not its mutable display name.</li>
+        <li>The last number of a user SID is the <strong>RID</strong> (<code>500</code> = built-in Admin, <code>501</code> = Guest, <code>1000+</code> = created users).</li>
+        <li><code>SYSTEM</code> (<code>S-1-5-18</code>) is the highest local account; <code>LocalService</code> and <code>NetworkService</code> are low-privilege service accounts.</li>
+        <li><code>whoamI /groups</code> shows <code>Group used for deny only</code> on Administrators when running non-elevated due to UAC.</li>
+        <li>Always use <strong>Windows LAPS</strong> and monitor Event IDs <strong>4720</strong> and <strong>4732</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You see the SID S-1-5-21-999-888-777-500 in a log. Which account is this even if it was renamed?</summary><p>The built-in local (or domain) <strong>Administrator</strong> account, identified by RID <code>500</code>.</p></details>
+      <details class="qa"><summary>Q2: How does NetworkService authenticate when talking to another server in an Active Directory domain?</summary><p>It authenticates using the local computer's Active Directory machine account (<code>COMPUTERNAME$</code>), whereas <code>LocalService</code> presents anonymously on the network.</p></details>
+      <details class="qa"><summary>Q3: Which Event ID fires when an attacker adds a backdoor user to the local Administrators group?</summary><p>Security Event ID <strong>4732</strong> (A member was added to a security-enabled local group).</p></details>
+    </section>
+
+    <section class="ch" id="p1-services-tasks-wmi" data-group="Phase 1: Fundamentals" data-title="Services, Scheduled Tasks, Startup &amp; WMI">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>5. Services, Scheduled Tasks, Startup Locations &amp; WMI</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows has four main ways to run programs automatically or in the background: <strong>Services</strong> (long-running background programs managed by Windows), <strong>Scheduled Tasks</strong> (jobs triggered by time or events), <strong>Startup Locations</strong> (folders and registry keys that launch apps when a user logs in), and <strong>WMI (Windows Management Instrumentation)</strong> (a built-in automation engine that queries system info and can trigger scripts automatically when events happen).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: How a Hotel Runs</span>
+        <strong>Services</strong> are the 24/7 hotel staff (security, plumbing, electricity) working quietly in the basement even before guests wake up. <strong>Scheduled Tasks</strong> are alarms on the manager's calendar ("vacuum the lobby every night at 2 AM"). <strong>Startup Locations</strong> are the morning routine when a guest enters their room (lights turn on, coffee maker starts). <strong>WMI</strong> is the building's smart sensor network ("whenever the front door opens, take a photo and send an alert").
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Operating systems must run background tasks like networking, printing, updates, and backups without a human clicking icons. Admins also need automated maintenance (Scheduled Tasks) and remote inventory/management (WMI).</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Mechanism</th><th>Where Stored</th><th>When It Runs</th><th>Typical Account</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Services</strong></td><td><code>HKLM\SYSTEM\CurrentControlSet\Services</code></td><td>At boot or on-demand (before user login)</td><td><code>SYSTEM</code>, <code>LocalService</code>, <code>NetworkService</code>, or custom account</td></tr>
+            <tr><td><strong>Scheduled Tasks</strong></td><td>XML files in <code>C:\Windows\System32\Tasks\</code> + Registry</td><td>On schedule, at boot, at logon, or on Event ID</td><td><code>SYSTEM</code> or any configured user account</td></tr>
+            <tr><td><strong>Startup Locations</strong></td><td><code>Run</code>/<code>RunOnce</code> keys + <code>shell:startup</code> &amp; <code>shell:common startup</code> folders</td><td>When a user logs into Desktop</td><td>The logged-in user</td></tr>
+            <tr><td><strong>WMI Subscriptions</strong></td><td>CIM Repository (<code>C:\Windows\System32\wbem\Repository\</code>)</td><td>Whenever a matching WMI event fires (e.g., 5 mins after boot)</td><td><code>SYSTEM</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre class="ascii">WMI Permanent Event Subscription (Fileless Persistence Flow)
+[__EventFilter] (Trigger: e.g., OS uptime hits 300s)
+       |
+       +---- linked via [__FilterToConsumerBinding] ----+
+                                                        v
+                                        [CommandLineEventConsumer]
+                                        (Runs payload silently as SYSTEM)</pre>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Query a Windows service configuration including binary path and account.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>sc qc Spooler</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>SERVICE_NAME: Spooler
+        TYPE               : 110  WIN32_OWN_PROCESS (interactive)
+        START_TYPE         : 2   AUTO_START
+        BINARY_PATH_NAME   : C:\Windows\System32\spoolsv.exe
+        SERVICE_START_NAME : LocalSystem</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>BINARY_PATH_NAME</code> (is it unquoted with spaces? in a writable folder?) and <code>SERVICE_START_NAME</code> (does it run as <code>LocalSystem</code>?).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List non-Microsoft Scheduled Tasks and the commands they execute.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ScheduledTask | Where-Object {$_.TaskPath -notlike "\Microsoft\*"} | Select-Object TaskName, State, @{N='RunAs';E={$_.Principal.UserId}}, @{N='Action';E={$_.Actions.Execute}}</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>TaskName        State   RunAs  Action
+--------        -----   -----  ------
+LabBackup       Ready   SYSTEM C:\Scripts\backup.bat</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Custom tasks running as <code>SYSTEM</code> or an admin account that point to scripts/EXEs in user-writable folders.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check WMI Permanent Event Subscriptions (requires Admin) and Startup folders.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-CimInstance -Namespace root\subscription -ClassName __EventFilter; Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Empty on a clean system, or lists Filter/Consumer names and CommandLineTemplate if present)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Almost no standard workstation software uses permanent WMI event consumers—any unknown consumer running PowerShell/scripts is a major red flag for persistence.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Persistence:</strong> Installing rogue services, scheduled tasks, startup shortcuts, or fileless WMI subscriptions.</li>
+            <li><strong>Privilege Escalation:</strong> Exploiting weak permissions on existing services/tasks or unquoted service paths to run code as <code>SYSTEM</code>.</li>
+            <li><strong>Execution via WMI:</strong> Using WMI remotely to spawn processes without dropping files via SMB.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Alert on Security Event IDs <strong>4697</strong> (service installed), <strong>4698</strong> (scheduled task created), and System Event ID <strong>7045</strong> (new service).</li>
+            <li>Enable Sysmon Event IDs <strong>19, 20, 21</strong> to catch WMI EventFilter, EventConsumer, and Binding creation.</li>
+            <li>Regularly run Sysinternals <strong>Autoruns</strong> to inspect all startup locations in one view.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Enforce least privilege: run custom services as <code>LocalService</code> or dedicated gMSA (Group Managed Service Accounts) instead of <code>SYSTEM</code>.</li>
+            <li>Lock down NTFS permissions on scripts/binaries invoked by Scheduled Tasks and Services.</li>
+            <li>Restrict remote WMI/DCOM firewall rules to admin jump hosts only.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>System Event ID 7045 / Security 4697:</strong> New service created on the machine.</li>
+        <li><strong>Security Event IDs 4698, 4699, 4700, 4702:</strong> Scheduled task created, deleted, enabled, or updated (requires Audit Other Object Access Events).</li>
+        <li><strong>TaskScheduler Operational Log:</strong> <code>Microsoft-Windows-TaskScheduler/Operational</code> Event IDs <code>106</code> (registered), <code>200</code>/<code>201</code> (action executed).</li>
+        <li><strong>Sysmon Event IDs 19, 20, 21:</strong> WMI permanent subscription activity.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Startup apps only live in the Start Menu Startup folder." <strong>Reality:</strong> Windows has dozens of auto-start places: Run keys, Services, Scheduled Tasks, WMI, Winlogon, Browser helpers, and AppInit_DLLs.</li>
+        <li><strong>Misconception:</strong> "<code>wmic</code> is still the best way to query WMI." <strong>Reality:</strong> Microsoft deprecated <code>wmic.exe</code> in modern Windows 11; defenders and pentesters should know PowerShell's <code>Get-CimInstance</code> as well.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Services</strong> run continuously in the background (often as <code>SYSTEM</code>) and are stored in the Registry.</li>
+        <li><strong>Scheduled Tasks</strong> run commands on timers or events and store XML definitions in <code>System32\Tasks</code>.</li>
+        <li><strong>Startup folders &amp; Run keys</strong> trigger when a user logs in interactively.</li>
+        <li><strong>WMI Subscriptions</strong> provide fileless, high-privilege persistence inside the CIM repository.</li>
+        <li>Hunt persistence using <strong>Autoruns</strong> and Event IDs <strong>7045, 4697, 4698</strong>, and <strong>Sysmon 19–21</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You see a Scheduled Task running as SYSTEM that executes C:\Temp\cleanup.ps1. Why is this a security finding?</summary><p><code>C:\Temp</code> is typically writable by standard users. A low-privileged user could replace <code>cleanup.ps1</code> with malicious commands, and the Task Scheduler would execute them as <code>SYSTEM</code>.</p></details>
+      <details class="qa"><summary>Q2: Which three WMI classes form a permanent WMI event subscription?</summary><p><code>__EventFilter</code> (what to watch for), an Event Consumer such as <code>CommandLineEventConsumer</code> (what to run), and <code>__FilterToConsumerBinding</code> (links them together).</p></details>
+      <details class="qa"><summary>Q3: Which Event IDs record a newly installed service?</summary><p>System Event ID <strong>7045</strong> and Security Event ID <strong>4697</strong>.</p></details>
+    </section>
+
+    <section class="ch" id="p1-cli-basics" data-group="Phase 1: Fundamentals" data-title="Command Line Basics">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>6. Command Line Basics (CMD, PowerShell, Built-in Admin Tools)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows gives you two main command-line shells: <strong>CMD (Command Prompt)</strong>, the classic text-based shell from the DOS/NT era, and <strong>PowerShell</strong>, a modern object-oriented shell built on .NET. Alongside them, Windows includes built-in binary tools—<code>net</code>, <code>sc</code>, <code>reg</code>, <code>icacls</code>, <code>tasklist</code>, <code>netstat</code>, and <code>wmic</code>—that let both admins and VAPT testers inspect and manage everything without installing third-party software.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Walkie-Talkie vs. Smartphone</span>
+        <strong>CMD</strong> is like a basic text pager: it sends simple words and prints plain text back, so if you want one column of data you have to slice text lines manually. <strong>PowerShell</strong> is like a spreadsheet-connected smartphone: commands return structured <strong>objects</strong> (with named fields like <code>.Name</code>, <code>.Id</code>, <code>.Path</code>) that you can filter, sort, and pipe cleanly without guessing column widths.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Graphical tools are slow and hard to automate. Built-in CLI utilities exist so administrators can script fixes, troubleshoot remote servers over WinRM/SSH, and audit hundreds of machines consistently. For VAPT, built-in binaries are critical because they are already present on every Windows target ("Living off the Land").</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>CMD (<code>cmd.exe</code>) interprets batch syntax and invokes Win32 console executables. PowerShell (<code>powershell.exe</code> for Windows PowerShell 5.1 or <code>pwsh.exe</code> for PowerShell 7+) hosts the .NET Common Language Runtime (CLR), parses commands into an Abstract Syntax Tree (AST), sends scripts through <strong>AMSI</strong> (Antimalware Scan Interface) for inspection, and executes <strong>cmdlets</strong> (Verb-Noun commands like <code>Get-Process</code>).</p>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Tool</th><th>Primary Purpose</th><th>Key Subcommands</th><th>PowerShell Equivalent</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>net</code> / <code>net1</code></td><td>Users, groups, shares, sessions</td><td><code>net user</code>, <code>net localgroup</code>, <code>net share</code>, <code>net use</code></td><td><code>Get-LocalUser</code>, <code>Get-SmbShare</code></td></tr>
+            <tr><td><code>sc</code></td><td>Manage Windows Services</td><td><code>sc query</code>, <code>sc qc</code>, <code>sc start/stop</code>, <code>sc sdshow</code></td><td><code>Get-Service</code>, <code>Get-CimInstance Win32_Service</code></td></tr>
+            <tr><td><code>reg</code></td><td>Read, write, export Registry</td><td><code>reg query</code>, <code>reg add</code>, <code>reg save</code>, <code>reg export</code></td><td><code>Get-ItemProperty</code>, <code>Set-ItemProperty</code></td></tr>
+            <tr><td><code>icacls</code></td><td>View/edit NTFS permissions</td><td><code>icacls &lt;path&gt;</code>, <code>icacls &lt;path&gt; /grant</code></td><td><code>Get-Acl</code>, <code>Set-Acl</code></td></tr>
+            <tr><td><code>tasklist</code></td><td>List running processes &amp; DLLs</td><td><code>tasklist /v</code>, <code>tasklist /svc</code>, <code>tasklist /m</code></td><td><code>Get-Process</code></td></tr>
+            <tr><td><code>netstat</code></td><td>Active ports &amp; connections</td><td><code>netstat -ano</code>, <code>netstat -abno</code></td><td><code>Get-NetTCPConnection</code>, <code>Get-NetUDPEndpoint</code></td></tr>
+            <tr><td><code>wmic</code></td><td>Legacy WMI CLI (deprecated)</td><td><code>wmic process list</code>, <code>wmic qfe list</code></td><td><code>Get-CimInstance</code>, <code>Get-HotFix</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">View running processes along with the Windows services hosted inside each process.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>tasklist /svc</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Image Name                     PID Services
+========================= ======== ============================================
+svchost.exe                    884 RpcEptMapper, DcomLaunch
+svchost.exe                   1024 EventLog, Schedule, TimeBrokerSvc
+lsass.exe                      712 KeyIso, SamSs, VaultSvc</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Dozens of <code>svchost.exe</code> instances run normally—<code>/svc</code> maps each PID to its real service names so you can spot impostor <code>svchost.exe</code> processes running with <code>N/A</code> services!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">List all listening ports and established TCP/UDP connections with Process IDs.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>netstat -ano | findstr LISTENING</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       884
+  TCP    0.0.0.0:445            0.0.0.0:0              LISTENING       4
+  TCP    127.0.0.1:8080         0.0.0.0:0              LISTENING       4512</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Ports bound to <code>0.0.0.0</code> are reachable over the network; ports bound to <code>127.0.0.1</code> are local-only (great targets for SSH/chisel port forwarding in VAPT!). Match the right-hand PID against <code>tasklist</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check shared folders on the local system and active outbound SMB connections.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>net share &amp; net use</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Share name   Resource                        Remark
+-------------------------------------------------------------------------------
+C$           C:\                             Default share
+ADMIN$       C:\Windows                      Remote Admin
+IPC$                                         Remote IPC
+PublicShare  C:\Shares\Public
+
+New connections will be remembered.
+There are no entries in the list.</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Non-default shares (like <code>PublicShare</code> or <code>IT_Backups</code>) and existing mounted remote drives shown in <code>net use</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Modern replacement for wmic qfe: check installed patches and process command lines.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-HotFix | Select-Object HotFixID, InstalledOn; Get-CimInstance Win32_Process | Select-Object ProcessId, Name, CommandLine | Select-Object -First 8</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>HotFixID  InstalledOn
+--------  -----------
+KB5034441 15-11-2026 00:00:00
+
+ProcessId Name        CommandLine
+--------- ----        -----------
+      884 svchost.exe C:\Windows\system32\svchost.exe -k DcomLaunch -p</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Missing recent patches in <code>Get-HotFix</code>, and plaintext passwords or tokens leaked inside <code>CommandLine</code> arguments of running processes!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Living off the Land (LOLBins):</strong> Attackers run <code>net</code>, <code>nltest</code>, <code>reg</code>, <code>sc</code>, and PowerShell for recon because they are signed by Microsoft and don't trigger AV signatures on disk.</li>
+            <li><strong>Encoded PowerShell:</strong> Using <code>powershell -enc &lt;base64&gt;</code> or <code>-ExecutionPolicy Bypass</code> to hide scripts from simple command-line checks.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Enable <strong>Process Creation Auditing (4688)</strong> with Command-Line logging and <strong>Sysmon Event ID 1</strong>.</li>
+            <li>Watch for bursts of recon commands (<code>whoami</code>, <code>net user /domain</code>, <code>tasklist</code>, <code>netstat</code>) run rapidly by non-admin users or spawned by Office/web processes.</li>
+            <li>Enable <strong>PowerShell Script Block Logging (Event ID 4104)</strong>—it automatically decodes Base64 and obfuscated scripts!</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Restrict PowerShell using <strong>Constrained Language Mode (CLM)</strong> combined with AppLocker or WDAC.</li>
+            <li>Uninstall or disable legacy <strong>PowerShell v2</strong> (<code>powershell -version 2</code> bypasses modern AMSI and logging!).</li>
+            <li>Limit standard user access to command-line tools where feasible on locked-down kiosk/terminal servers.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>PowerShell History File:</strong> <code>%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt</code> stores every command typed interactively—goldmine for both forensicators and VAPT credential hunting!</li>
+        <li><strong>PowerShell Operational Log:</strong> Event ID <code>4104</code> (Script Block Logging) and <code>4103</code> (Module Logging).</li>
+        <li><strong>Security Event ID 4688 / Sysmon 1:</strong> Records every CLI binary launched along with its parent process and full command-line flags.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "<code>Set-ExecutionPolicy Bypass</code> is a security boundary." <strong>Reality:</strong> Microsoft explicitly states PowerShell Execution Policy is only a safety belt against accidental clicks, NOT a security control—anyone can bypass it with <code>-ep bypass</code>.</li>
+        <li><strong>Misconception:</strong> "In PowerShell, <code>sc</code> runs <code>sc.exe</code>." <strong>Reality:</strong> In PowerShell, <code>sc</code> is a built-in alias for <code>Set-Content</code>! You must type <code>sc.exe</code> explicitly inside PowerShell.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>CMD</strong> passes plain text; <strong>PowerShell</strong> passes structured .NET objects.</li>
+        <li>Built-in tools like <code>net</code>, <code>sc.exe</code>, <code>reg</code>, <code>icacls</code>, <code>tasklist</code>, and <code>netstat</code> power daily administration and VAPT recon.</li>
+        <li><code>wmic</code> is deprecated in newer Windows; learn <code>Get-CimInstance</code> in PowerShell.</li>
+        <li>Check <code>ConsoleHost_history.txt</code> during VAPT for accidentally typed passwords.</li>
+        <li>Defenders rely on <strong>Event ID 4688 (with cmdline)</strong>, <strong>Sysmon 1</strong>, and <strong>PowerShell 4104</strong> to catch CLI abuse.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does typing "sc qc spooler" inside PowerShell fail, and how do you fix it?</summary><p>In PowerShell, <code>sc</code> is an alias for the <code>Set-Content</code> cmdlet. Type <code>sc.exe qc spooler</code> to run the actual Service Control binary.</p></details>
+      <details class="qa"><summary>Q2: Which single command shows both open listening ports and the PID of the process owning each port?</summary><p><code>netstat -ano</code> in CMD, or <code>Get-NetTCPConnection | Select LocalAddress,LocalPort,State,OwningProcess</code> in PowerShell.</p></details>
+      <details class="qa"><summary>Q3: Why should defenders disable PowerShell v2 engine on modern Windows systems?</summary><p>PowerShell v2 lacks AMSI (Antimalware Scan Interface) and Script Block Logging (4104), allowing attackers to downgrade via <code>powershell -version 2</code> to evade detection.</p></details>
+    </section>
+
+    <section class="ch" id="p1-env-path" data-group="Phase 1: Fundamentals" data-title="Environment Variables, PATH &amp; Executable Resolution">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>7. Environment Variables, PATH &amp; How Windows Finds Executables</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Environment variables</strong> are dynamic name-value pairs stored in memory that tell programs where important folders are (like <code>%USERPROFILE%</code>, <code>%TEMP%</code>, or <code>%WINDIR%</code>). The most important one is <code>PATH</code>—a semicolon-separated list of directories Windows searches whenever you type a command name like <code>notepad</code> or <code>python</code> without typing its full folder path.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Contacts List + Speed Dial</span>
+        If you say "Call Mom" without dialing digits, your phone checks your address book in a fixed order. Similarly, when you type <code>whoami</code> in a terminal, Windows looks through a fixed checklist—first the current folder (in CMD), then the directories listed in <code>PATH</code> from left to right—and launches the <strong>first</strong> matching file it finds.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Software needs to work regardless of whether Windows is installed on <code>C:\</code> or <code>D:\</code> or whether your username is Alice or Bob. Using <code>%APPDATA%</code> or <code>%SystemRoot%</code> keeps paths portable, while <code>PATH</code> saves users from typing <code>C:\Windows\System32\ping.exe</code> every single time.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>Environment variables exist in three scopes (merged when a process starts): <strong>Machine (System)</strong> in <code>HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment</code>, <strong>User</strong> in <code>HKCU\Environment</code>, and <strong>Process</strong> (inherited from the parent process). When you run a command without a path or extension in CMD:</p>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>Check Current Working Directory (CMD only)</strong><span>In CMD, Windows checks the folder you are currently standing in FIRST! (PowerShell intentionally does NOT run executables from the current directory unless you type <code>.\program.exe</code>.)</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>Search System PATH Folders (Left to Right)</strong><span>Windows scans every folder listed in the System <code>PATH</code> in exact order.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>Search User PATH Folders</strong><span>Windows appends the User <code>PATH</code> after the System <code>PATH</code> and checks those folders next.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>Match Extensions via %PATHEXT%</strong><span>In each folder, if no extension was typed, Windows tests extensions in <code>%PATHEXT%</code> order: <code>.COM</code>, <code>.EXE</code>, <code>.BAT</code>, <code>.CMD</code>, <code>.VBS</code>, <code>.JS</code>, etc.</span></div></div>
+      </div>
+
+      <div class="note info">
+        <span class="note-title">Bonus Path Mechanism: App Paths &amp; Unquoted Service Paths</span>
+        When you use the Start Menu / Run box (<code>ShellExecute</code>), Windows also checks <code>HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\</code>. Meanwhile, if a Service path has spaces and NO quotes—like <code>C:\Program Files\My App\service.exe</code>—Windows tries <code>C:\Program.exe</code>, then <code>C:\Program Files\My.exe</code>, before reaching the real executable!
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Print all environment variables and check where Windows finds a specific command.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>set PATH &amp; where whoami</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>PATH=C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Program Files\Git\cmd;C:\Tools
+PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC
+C:\Windows\System32\whoami.exe</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Any non-Windows folder inside System <code>PATH</code> (like <code>C:\Tools</code> or <code>C:\Python311</code>) that might be writable by standard users!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List every folder in PATH and test whether low-privileged users can write to them.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>$env:PATH -split ';' | ForEach-Object { if ($_ -and (Test-Path $_)) { icacls $_ } }</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>C:\Tools BUILTIN\Users:(OI)(CI)(F)
+         BUILTIN\Administrators:(OI)(CI)(F)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Writable folders in System <code>PATH</code> (such as <code>BUILTIN\Users:(F)</code> or <code>Authenticated Users:(M)</code>). If an admin runs a command or service searches PATH, an attacker could drop a rogue binary/DLL there!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Writable PATH Hijacking:</strong> If <code>C:\CustomTools</code> is in System <code>PATH</code> and writable by Users, dropping a missing DLL or command (like a rogue <code>python.exe</code> or missing service DLL) hijacks execution when an admin or service searches <code>PATH</code>.</li>
+            <li><strong>Current Directory Hijacking:</strong> Placing a fake <code>ipconfig.exe</code> inside a shared download folder where an admin runs CMD commands without full paths.</li>
+            <li><strong>Sensitive Secrets in Env Vars:</strong> Reading API keys, DB passwords, or AWS credentials accidentally stored in process or system environment variables.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Audit all folders in System <code>PATH</code> regularly for weak ACLs.</li>
+            <li>Watch Sysmon Event ID <strong>1</strong> / Security <strong>4688</strong> for common system binaries (like <code>whoami.exe</code>, <code>net.exe</code>) running from unexpected paths outside <code>C:\Windows\System32</code>!</li>
+            <li>Monitor Registry changes to <code>...\Session Manager\Environment</code> (Sysmon Event ID <strong>13</strong>).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Never add user-writable folders (like <code>C:\Tools</code> or <code>C:\Python</code> with loose permissions) to the System <code>PATH</code>.</li>
+            <li>Always quote paths containing spaces in Scheduled Tasks, Services, and scripts.</li>
+            <li>Never store passwords or API tokens in global System/User environment variables.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 1 / Security 4688:</strong> Logs the exact full path of the binary launched (catches fake binaries executed via PATH hijacking).</li>
+        <li><strong>Sysmon Event ID 7 (Image Loaded):</strong> Reveals DLLs loaded from unexpected PATH directories instead of <code>System32</code>.</li>
+        <li><strong>Sysmon Event ID 13:</strong> Logs edits to <code>HKLM\...\Environment</code> or <code>HKCU\Environment</code>.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Editing User PATH changes PATH for Windows services." <strong>Reality:</strong> Services run in non-interactive accounts and only read the Machine (System) <code>PATH</code>, plus they require a service/reboot reload to pick up changes.</li>
+        <li><strong>Misconception:</strong> "CMD and PowerShell resolve commands identically." <strong>Reality:</strong> CMD searches the current working directory first; PowerShell deliberately skips the current directory unless prefixed with <code>.\</code>.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Environment variables</strong> store dynamic system/user paths and settings; <code>PATH</code> defines where Windows hunts for commands.</li>
+        <li>CMD checks the <strong>current folder first</strong>, then System <code>PATH</code>, then User <code>PATH</code>; PowerShell blocks bare current-directory execution.</li>
+        <li><code>%PATHEXT%</code> defines the extension search order (<code>.COM</code>, <code>.EXE</code>, <code>.BAT</code>, etc.).</li>
+        <li>A user-writable folder in System <code>PATH</code> allows <strong>PATH DLL/binary hijacking</strong>.</li>
+        <li>Always use full paths and quotes in scripts, services, and scheduled tasks.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does PowerShell require .\tool.exe to run an executable in your current directory while CMD does not?</summary><p>PowerShell enforces this as a security feature ("command hijacking protection") so you don't accidentally run a malicious <code>ipconfig.exe</code> sitting in a shared or downloaded folder when you meant to run the real one in <code>System32</code>.</p></details>
+      <details class="qa"><summary>Q2: How can a writable folder in the System PATH lead to privilege escalation?</summary><p>If a privileged service or admin tool searches <code>PATH</code> for a missing DLL or command name without specifying a full path, Windows searches folders in order and loads the attacker's malicious file from the writable folder.</p></details>
+      <details class="qa"><summary>Q3: Which command quickly shows the exact full path of the executable CMD will launch when you type "python"?</summary><p><code>where python</code> in CMD (or <code>Get-Command python</code> in PowerShell).</p></details>
+    </section>
+
+    <section class="ch" id="p1-event-logs" data-group="Phase 1: Fundamentals" data-title="Windows Event Logs">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 1 · Fundamentals</span>
+          <h2>8. Windows Event Logs (.evtx, Key Event IDs, Event Viewer, wevtutil &amp; Get-WinEvent)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Windows Event Logs</strong> are structured binary log files (with the <code>.evtx</code> extension) where Windows, services, and security tools record everything important happening on the machine: logins, failed passwords, new processes, software crashes, firewall blocks, and PowerShell scripts. They are stored in <code>C:\Windows\System32\winevt\Logs\</code>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Airplane Black Box &amp; Security Cameras</span>
+        If an attacker breaks into a building, the security team checks badge-swipe logs (who logged in), hallway cameras (which programs ran), and tamper alarms (did someone turn off the recorder?). Windows Event Logs are that digital black box—each event has an exact timestamp, user account, computer name, and an <strong>Event ID</strong> number telling you what happened.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Without centralized event logging, IT teams couldn't troubleshoot crashes, and Security Operations Centers (SOCs) would be completely blind during an incident or breach investigation.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>The <strong>Windows Event Log service</strong> (<code>EventLog</code>, hosted inside <code>svchost.exe</code>) receives events via ETW (Event Tracing for Windows) and writes them into binary XML <code>.evtx</code> files. Logs wrap around automatically when they reach their max size limit (often only 20 MB by default!), overwriting oldest events first unless increased or forwarded to a SIEM (Security Information and Event Management server).</p>
+
+      <h4>Core Event Log Channels</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Log Name</th><th>File Name</th><th>What It Records</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Security</strong></td><td><code>Security.evtx</code></td><td>Logons, failed logons, privilege use, process creation (4688), account changes, log clearing. Requires Admin/Event Log Readers to view.</td></tr>
+            <tr><td><strong>System</strong></td><td><code>System.evtx</code></td><td>OS boot/shutdown, driver loads, service crashes, new services installed (7045).</td></tr>
+            <tr><td><strong>Application</strong></td><td><code>Application.evtx</code></td><td>App crashes, software installs/uninstalls (MsiInstaller), SQL/IIS app events.</td></tr>
+            <tr><td><strong>Setup</strong></td><td><code>Setup.evtx</code></td><td>Windows updates, hotfixes, and role/feature installations.</td></tr>
+            <tr><td><strong>PowerShell Operational</strong></td><td><code>Microsoft-Windows-PowerShell%4Operational.evtx</code></td><td>Full PowerShell Script Block contents (4104) and module executions (4103).</td></tr>
+            <tr><td><strong>Sysmon Operational</strong></td><td><code>Microsoft-Windows-Sysmon%4Operational.evtx</code></td><td>High-detail telemetry (when Sysmon is installed): process hashes, network connections, DNS queries, LSASS access.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>Essential Security Event IDs Every VAPT &amp; SOC Analyst Must Know</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Event ID</th><th>Log</th><th>Meaning</th><th>Key Detail to Check</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>4624</strong></td><td>Security</td><td>Successful Logon</td><td><strong>Logon Type</strong>: <code>2</code>=Interactive, <code>3</code>=Network (SMB/WinRM), <code>10</code>=RDP, <code>9</code>=NewCredentials (RunAs /netonly)</td></tr>
+            <tr><td><strong>4625</strong></td><td>Security</td><td>Failed Logon</td><td>Source IP, Target Username, Failure Status (<code>0xC000006A</code> bad password vs <code>0xC0000064</code> bad user)</td></tr>
+            <tr><td><strong>4634 / 4647</strong></td><td>Security</td><td>Logoff / User-initiated logoff</td><td>Matches Logon ID to calculate session duration</td></tr>
+            <tr><td><strong>4648</strong></td><td>Security</td><td>Logon using explicit credentials</td><td>Triggered by <code>runas</code>, lateral movement scripts, or RDP outbound connections</td></tr>
+            <tr><td><strong>4672</strong></td><td>Security</td><td>Special privileges assigned to new logon</td><td>Logged whenever an Admin or <code>SYSTEM</code> logs on (e.g., <code>SeDebugPrivilege</code>)</td></tr>
+            <tr><td><strong>4688</strong></td><td>Security</td><td>New process created</td><td>Creator process, New process name, Command Line (if enabled)</td></tr>
+            <tr><td><strong>4697 / 7045</strong></td><td>Security / System</td><td>New service installed</td><td>Service name, binary path, start type (PSExec / persistence detection)</td></tr>
+            <tr><td><strong>4698</strong></td><td>Security</td><td>Scheduled task created</td><td>Full XML task definition including executable &amp; trigger</td></tr>
+            <tr><td><strong>4720 / 4732</strong></td><td>Security</td><td>User created / Added to local group</td><td>Creator account, new account name, target group (e.g., Administrators)</td></tr>
+            <tr><td><strong>4768 / 4769</strong></td><td>Security (DC)</td><td>Kerberos TGT / Service Ticket requested</td><td>Used on Domain Controllers to hunt Kerberoasting (4769 RC4 <code>0x17</code>) &amp; AS-REP Roasting (4768 pre-auth disabled)</td></tr>
+            <tr><td><strong>1102 / 104</strong></td><td>Security / System</td><td>Audit log was cleared!</td><td>Major red flag—tells you who wiped the logs and when</td></tr>
+            <tr><td><strong>4104</strong></td><td>PowerShell</td><td>Script Block Logging</td><td>Captures de-obfuscated PowerShell commands actually executed</td></tr>
+            <tr><td><strong>Sysmon 1, 3, 10, 11</strong></td><td>Sysmon</td><td>Process Create, Network Conn, ProcessAccess, FileCreate</td><td>Tracks hashes, C2 IPs, and LSASS credential dumping (Event 10)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Use wevtutil to list logs and read the 5 most recent System service installs (Event 7045).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>wevtutil qe System /q:"*[System[(EventID=7045)]]" /c:5 /rd:true /f:text</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Event[0]:
+  Log Name:      System
+  Date:          2026-12-07T09:14:22.1040000Z
+  Event ID:      7045
+  Description:   A service was installed in the system.
+  Service Name:  Sysmon64
+  Service File Name: C:\Windows\Sysmon64.exe</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Random 6–8 letter service names (like <code>PSEXESVC</code> or <code>mLxYzQ</code>) or binaries running out of <code>C:\Windows\Temp</code> or <code>ADMIN$</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Query recent failed logons (4625) cleanly with Get-WinEvent (requires Admin for Security log).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4625} -MaxEvents 5 | Select-Object TimeCreated, Id, Message</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>TimeCreated           Id Message
+-----------           -- -------
+07-12-2026 11:10:04 4625 An account failed to log on. ... Account Name: admin ... Source Network Address: 10.10.10.55</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Repeated 4625 events from a single IP (password spraying or brute force), or a 4625 burst immediately followed by a <code>4624</code> success.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Search PowerShell Script Block logs (Event 4104) for suspicious keywords.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational'; ID=4104} -MaxEvents 20 | Where-Object {$_.Message -match 'DownloadString|FromBase64|Invoke-'} | Select-Object TimeCreated, Message</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Returns matching script blocks if suspicious download/decode commands were executed)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Even if an attacker encoded their command, Event <code>4104</code> logs the decoded inner script at execution time.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Clearing Logs:</strong> Running <code>wevtutil cl Security</code> or <code>Clear-EventLog</code> to erase tracks.</li>
+            <li><strong>Killing/Suspending EventLog Service:</strong> Suspending the threads of the <code>EventLog</code> service inside <code>svchost.exe</code> so new events silently stop recording without firing Event 1102.</li>
+            <li><strong>Log Scraping (Recon):</strong> Reading Security/RDP logs as an Admin to discover which users log in from where.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Always alert on Event ID <strong>1102</strong> (Security log cleared) and <strong>104</strong> (System log cleared).</li>
+            <li>Forward logs in real time to a central SIEM (Windows Event Forwarding / Winlogbeat / Splunk) so clearing local <code>.evtx</code> files doesn't erase the copy on the SIEM!</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Increase Security log max size from the tiny 20 MB default to at least <strong>256 MB – 1 GB</strong> on servers and DCs.</li>
+            <li>Enable Advanced Audit Policies (Process Creation 4688 + Command Line, Logon/Logoff, Account Management).</li>
+            <li>Deploy Sysmon alongside Windows native logs for process/network/LSASS visibility.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Storage Path:</strong> <code>C:\Windows\System32\winevt\Logs\*.evtx</code>.</li>
+        <li><strong>GUI Tool:</strong> <code>eventvwr.msc</code> (Event Viewer) lets you inspect logs visually and filter by Event ID or XML query.</li>
+        <li><strong>Tamper Evidence:</strong> Event ID <code>1102</code> (Security cleared), Event ID <code>104</code> (Other log cleared), Event ID <code>1100</code> (Event logging service shut down).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Windows logs process command lines (4688) and PowerShell scripts (4104) by default." <strong>Reality:</strong> Many detailed logs—including 4688 command-line arguments and full Script Block logging—must be explicitly enabled via Group Policy!</li>
+        <li><strong>Misconception:</strong> "<code>Get-EventLog</code> works for PowerShell and Sysmon logs." <strong>Reality:</strong> <code>Get-EventLog</code> only reads legacy logs (System/Security/Application) and is slow; always use <code>Get-WinEvent</code> for modern Channels and fast filtering.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Windows stores logs as <code>.evtx</code> files inside <code>C:\Windows\System32\winevt\Logs\</code>.</li>
+        <li>Key channels are <strong>Security, System, Application, PowerShell Operational,</strong> and <strong>Sysmon</strong>.</li>
+        <li>Memorize core IDs: <strong>4624/4625</strong> (logon), <strong>4672</strong> (admin privs), <strong>4688</strong> (process), <strong>7045/4697</strong> (service), <strong>4698</strong> (task), <strong>1102</strong> (cleared).</li>
+        <li>Use <code>wevtutil</code> in CMD and <code>Get-WinEvent</code> in PowerShell for fast querying.</li>
+        <li>Ship logs off-host to a SIEM and enlarge log sizes so attackers cannot wipe history.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You see Event ID 4624 with Logon Type 10 followed by Event ID 4672. What just happened?</summary><p>A user successfully logged in via <strong>Remote Desktop (RDP, Type 10)</strong>, and their session was assigned <strong>special administrator privileges (4672)</strong>.</p></details>
+      <details class="qa"><summary>Q2: Why is Get-WinEvent preferred over Get-EventLog in PowerShell?</summary><p><code>Get-WinEvent</code> reads both classic logs and modern Applications and Services logs (like PowerShell Operational and Sysmon) and filters efficiently with <code>-FilterHashtable</code>.</p></details>
+      <details class="qa"><summary>Q3: An attacker runs "wevtutil cl Security". Which event is immediately written into the freshly cleared Security log?</summary><p>Security Event ID <strong>1102</strong> ("The audit log was cleared"), recording the exact user account that cleared it.</p></details>
+    </section>
+
+<!-- CHAPTERS_END -->
+
+  </main>
+</div>
+
+<script>
+(function() {
+  const STORAGE_THEME = 'winsec_theme';
+  const STORAGE_DONE = 'winsec_done';
+  const root = document.documentElement;
+  const sidebar = document.getElementById('sidebar');
+  const searchBox = document.getElementById('searchBox');
+  const themeBtn = document.getElementById('themeBtn');
+  const menuBtn = document.getElementById('menuBtn');
+  const progressPill = document.getElementById('progressPill');
+
+  let doneMap = {};
+  try { doneMap = JSON.parse(localStorage.getItem(STORAGE_DONE) || '{}'); } catch (e) { doneMap = {}; }
+
+  // Theme
+  const savedTheme = localStorage.getItem(STORAGE_THEME) || 'dark';
+  root.setAttribute('data-theme', savedTheme);
+  themeBtn.textContent = savedTheme === 'dark' ? 'Light Mode' : 'Dark Mode';
+  themeBtn.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem(STORAGE_THEME, next);
+    themeBtn.textContent = next === 'dark' ? 'Light Mode' : 'Dark Mode';
+  });
+
+  // Mobile sidebar
+  menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+
+  // Build Sidebar & Chapter Controls
+  const chapters = Array.from(document.querySelectorAll('section.ch'));
+  const groups = new Map();
+
+  chapters.forEach((ch, idx) => {
+    const id = ch.id || ('ch-' + (idx + 1));
+    ch.id = id;
+    const group = ch.dataset.group || 'General';
+    const title = ch.dataset.title || ('Chapter ' + (idx + 1));
+
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push({ id, title, el: ch, num: idx + 1 });
+
+    // Inject mark-done button if header exists
+    const header = ch.querySelector('.ch-header');
+    if (header && !header.querySelector('.done-btn')) {
+      const btn = document.createElement('button');
+      btn.className = 'done-btn' + (doneMap[id] ? ' is-done' : '');
+      btn.textContent = doneMap[id] ? '✓ Completed' : 'Mark Complete';
+      btn.addEventListener('click', () => {
+        doneMap[id] = !doneMap[id];
+        localStorage.setItem(STORAGE_DONE, JSON.stringify(doneMap));
+        btn.classList.toggle('is-done', !!doneMap[id]);
+        btn.textContent = doneMap[id] ? '✓ Completed' : 'Mark Complete';
+        updateNavCheck(id);
+        updateProgress();
+      });
+      header.appendChild(btn);
+    }
+  });
+
+  const navLinks = new Map();
+  groups.forEach((items, groupName) => {
+    const grpDiv = document.createElement('div');
+    grpDiv.className = 'nav-group';
+    const grpTitle = document.createElement('div');
+    grpTitle.className = 'nav-group-title';
+    grpTitle.textContent = groupName;
+    grpDiv.appendChild(grpTitle);
+
+    items.forEach(item => {
+      const a = document.createElement('a');
+      a.className = 'nav-link';
+      a.href = '#' + item.id;
+      const chk = document.createElement('span');
+      chk.className = 'nav-check';
+      chk.textContent = doneMap[item.id] ? '✓' : '·';
+      const txt = document.createElement('span');
+      txt.textContent = item.num + '. ' + item.title;
+      a.appendChild(chk);
+      a.appendChild(txt);
+      a.addEventListener('click', () => sidebar.classList.remove('open'));
+      grpDiv.appendChild(a);
+      navLinks.set(item.id, { link: a, check: chk });
+    });
+    sidebar.appendChild(grpDiv);
+  });
+
+  function updateNavCheck(id) {
+    const entry = navLinks.get(id);
+    if (entry) entry.check.textContent = doneMap[id] ? '✓' : '·';
+  }
+
+  function updateProgress() {
+    const total = chapters.length;
+    const done = chapters.filter(c => !!doneMap[c.id]).length;
+    progressPill.textContent = done + ' / ' + total + ' done';
+  }
+  updateProgress();
+
+  // Copy buttons
+  document.querySelectorAll('.cmd .copy-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cmdBox = btn.closest('.cmd');
+      const codeEl = cmdBox ? cmdBox.querySelector('pre code') : null;
+      if (!codeEl) return;
+      const text = codeEl.innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = 'Copied!';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = 'Copy';
+          btn.classList.remove('copied');
+        }, 1400);
+      }).catch(() => {
+        btn.textContent = 'Select & Ctrl+C';
+      });
+    });
+  });
+
+  // Search filter
+  searchBox.addEventListener('input', () => {
+    const q = searchBox.value.trim().toLowerCase();
+    chapters.forEach(ch => {
+      const match = !q || ch.innerText.toLowerCase().includes(q) || (ch.dataset.title || '').toLowerCase().includes(q);
+      ch.classList.toggle('hidden', !match);
+      const nav = navLinks.get(ch.id);
+      if (nav) nav.link.classList.toggle('hidden', !match);
+    });
+    document.querySelectorAll('.nav-group').forEach(g => {
+      const visible = g.querySelectorAll('.nav-link:not(.hidden)').length > 0;
+      g.style.display = visible ? '' : 'none';
+    });
+  });
+
+  // Scroll Spy
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        navLinks.forEach(v => v.link.classList.remove('active'));
+        const active = navLinks.get(e.target.id);
+        if (active) active.link.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-15% 0px -70% 0px' });
+  chapters.forEach(ch => observer.observe(ch));
+})();
+</script>
+</body>
+</html>
