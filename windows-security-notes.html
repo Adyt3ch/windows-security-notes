@@ -5368,6 +5368,271 @@ Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; 
       <details class="qa"><summary>Q3: Why should admins use Remote Credential Guard or Restricted Admin mode when RDPing into untrusted/suspect servers?</summary><p>So their TGT or password/NT hash is never sent to or stored inside the remote server's LSASS memory.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 8: DETECTION AND DEFENSE
+         ============================================================ -->
+
+    <section class="ch" id="p8-detection-hunting" data-group="Phase 8: Detection &amp; Defense" data-title="Sysmon, Audit Policies, PowerShell Logging, Sigma, EDR &amp; Threat Hunting">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 8 · Detection &amp; Defense</span>
+          <h2>37. Sysmon, Auditing Policies, PowerShell Logging, Sigma Rules, EDR &amp; Attack Hunting Playbook</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Default Windows Event Logs miss critical forensic details like file hashes, network connections per process, DNS queries, and LSASS memory access. Defenders close this blind spot by deploying <strong>Sysmon (System Monitor)</strong>, turning on <strong>Advanced Windows Audit Policies</strong>, enabling <strong>PowerShell Logging</strong>, shipping everything to a SIEM, and writing vendor-neutral detection rules in <strong>Sigma</strong>—alongside real-time <strong>EDR (Endpoint Detection and Response)</strong> sensors.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Turning Up the Security Cameras</span>
+        Default Windows logging is like a low-resolution camera that only records "Someone walked in the front door." Enabling <strong>Advanced Auditing + PowerShell Logging</strong> turns on crisp 4K hallway audio and video. Installing <strong>Sysmon</strong> adds motion sensors on every vault door, fingerprint scanners (SHA256 hashes) on every package, and DNS/network wiretaps. <strong>Sigma rules</strong> are universal "Alert me if X happens" recipes that convert automatically into Splunk, Elastic, or Microsoft Sentinel queries!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Even if a preventive control (AV or Firewall) misses a brand-new attack, high-quality telemetry ensures defenders detect the attacker during recon, credential dumping, or lateral movement—before ransomware hits.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. Sysmon (Install, Config &amp; Key Event IDs)</h4>
+      <p>Sysmon installs a Windows service (<code>Sysmon64.exe</code>) and a kernel driver (<code>SysmonDrv.sys</code>) governed by an XML configuration file (popular community baseline: <strong>SwiftOnSecurity</strong> or <strong>Olaf Hartong's Sysmon-Modular</strong>) so it logs high-value events without flooding disk space.</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Sysmon ID</th><th>Event Name</th><th>What Attack It Catches</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>1</strong></td><td>Process Creation</td><td>Full command lines, parent process, user, and SHA256 hash of every launched binary</td></tr>
+            <tr><td><strong>3</strong></td><td>Network Connection</td><td>Which process connected to which IP/Port (catches C2 beacons, reverse shells, LOLBins)</td></tr>
+            <tr><td><strong>6</strong></td><td>Driver Loaded</td><td>Kernel driver loads + signature status (catches <strong>BYOVD</strong>)</td></tr>
+            <tr><td><strong>7</strong></td><td>Image Loaded</td><td>DLL loads into processes (catches <strong>DLL hijacking / side-loading</strong>)</td></tr>
+            <tr><td><strong>8</strong></td><td>CreateRemoteThread</td><td>Cross-process thread creation (catches classic process injection)</td></tr>
+            <tr><td><strong>10</strong></td><td>ProcessAccess</td><td>Processes opening handles to <code>lsass.exe</code> (catches credential dumping)</td></tr>
+            <tr><td><strong>11 &amp; 15</strong></td><td>FileCreate &amp; FileCreateStreamHash</td><td>Dropped executables/scripts and hidden <strong>Alternate Data Streams (ADS)</strong></td></tr>
+            <tr><td><strong>12, 13, 14</strong></td><td>Registry Events</td><td>Edits to Run keys, Services, IFEO, Winlogon, COM Hijacking, and Defender exclusions</td></tr>
+            <tr><td><strong>17 &amp; 18</strong></td><td>Pipe Created / Connected</td><td>Named pipes created by C2 beacons, PSExec, or Potato privilege escalation</td></tr>
+            <tr><td><strong>19, 20, 21</strong></td><td>WMI Event Filter/Consumer/Binding</td><td>Fileless WMI permanent event subscription persistence</td></tr>
+            <tr><td><strong>22</strong></td><td>DNSEvent</td><td>DNS queries mapped directly to the originating process</td></tr>
+            <tr><td><strong>25</strong></td><td>ProcessTampering</td><td>Process Hollowing / Herpaderping memory replacement</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>B. PowerShell Logging &amp; EDR Telemetry</h4>
+      <ul>
+        <li><strong>Script Block Logging (Event 4104):</strong> Records the full decoded PowerShell script right as it compiles—even if Base64-encoded or obfuscated!</li>
+        <li><strong>Module Logging (Event 4103) &amp; Transcription:</strong> Logs pipeline output and saves full text transcripts of every interactive/scripted PowerShell session to a central protected folder.</li>
+        <li><strong>EDR Architecture:</strong> Combines a kernel driver (callbacks: <code>PsSetCreateProcessNotifyRoutine</code>, <code>ObRegisterCallbacks</code>, minifilter), <strong>ETW-TI</strong>, <strong>AMSI</strong>, and cloud analytics to alert and automatically isolate compromised hosts.</li>
+      </ul>
+
+      <h4>C. Hunting Map: Attack &rarr; Exact Log Query Clue</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Attack Covered in Phases 4–7</th><th>Exact Log / Event ID Hunt Signature</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>LSASS Dumping (Mimikatz / comsvcs)</td><td>Sysmon <strong>10</strong> where <code>TargetImage</code> ends with <code>\lsass.exe</code> and <code>GrantedAccess</code> matches <code>0x1010</code> / <code>0x1FFFFF</code></td></tr>
+            <tr><td>Kerberoasting</td><td>DC Security <strong>4769</strong> where <code>TicketEncryptionType = 0x17</code> (RC4) &amp; ServiceName != <code>*$</code></td></tr>
+            <tr><td>AS-REP Roasting</td><td>DC Security <strong>4768</strong> where <code>PreAuthType = 0</code></td></tr>
+            <tr><td>DCSync</td><td>DC Security <strong>4662</strong> requesting Replication GUIDs from non-DC account</td></tr>
+            <tr><td>AD CS ESC1 / ESC8</td><td>CA Security <strong>4886/4887</strong> (Requester != SAN, or DC computer requesting cert over HTTP)</td></tr>
+            <tr><td>PSExec / Service PrivEsc</td><td>System <strong>7045</strong> + Security <strong>4697</strong> + Security <strong>5145</strong> (<code>ADMIN$</code> / <code>svcctl</code>)</td></tr>
+            <tr><td>WMI / WinRM Lateral Movement</td><td>Sysmon <strong>1</strong> / Security <strong>4688</strong> where Parent is <code>WmiPrvSE.exe</code> or <code>wsmprovhost.exe</code></td></tr>
+            <tr><td>Shadow Copy Deletion</td><td>Sysmon <strong>1</strong> / <strong>4688</strong> with <code>vssadmin delete shadows</code> or <code>wmic shadowcopy delete</code></td></tr>
+            <tr><td>UAC Bypass (Fodhelper)</td><td>Sysmon <strong>13</strong> on <code>ms-settings\shell\open\command</code> + Sysmon <strong>1</strong> Parent = <code>fodhelper.exe</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Install Sysmon with an XML config (or check current config) and inspect Windows Advanced Audit Policy.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>auditpol /get /category:* | findstr /V "No Auditing"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>  Logon                                   Success and Failure
+  Process Creation                        Success
+  Security System Extension               Success</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Verify <code>Process Creation</code>, <code>Logon</code>, <code>Account Lockout</code>, <code>User Account Management</code>, and <code>Directory Service Access</code> (on DCs) are enabled! To install Sysmon in a lab: <code>Sysmon64.exe -accepteula -i sysmonconfig.xml</code>; to view its live config: <code>Sysmon64.exe -c</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Sample Sigma Rule YAML structure &amp; quick PowerShell hunt for suspicious parent-child processes.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># Example Sigma Rule (save as detect_vss_delete.yml and convert via sigma-cli to Splunk/Elastic/KQL):
+# title: Shadow Copy Deletion via Vssadmin
+# logsource: { category: process_creation, product: windows }
+# detection:
+#   selection:
+#     Image|endswith: '\vssadmin.exe'
+#     CommandLine|contains|all: ['delete', 'shadows']
+#   condition: selection
+
+Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4688} -MaxEvents 50 -ErrorAction SilentlyContinue | Where-Object {$_.Message -match 'WmiPrvSE|winword.*powershell|vssadmin.*delete'}</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Returns matching process creation alerts from Security.evtx if Auditing is enabled)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Sigma rules use clean fields (<code>logsource</code>, <code>detection</code>, <code>condition</code>) so one YAML rule works across every SIEM!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Evade Detection</h4>
+          <ul>
+            <li><strong>Sysmon Tampering:</strong> Trying to unload <code>SysmonDrv.sys</code> (<code>fltMC unload SysmonDrv</code>) or modify its XML rules if they gain Admin.</li>
+            <li><strong>Log Volume Flood / Clear:</strong> Clearing logs (1102) or running noisy decoy activity.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect Tampering</h4>
+          <ul>
+            <li>Alert on Sysmon Event ID <strong>255</strong> (Sysmon error), Event ID <strong>16</strong> (Sysmon config state changed!), and <code>fltMC.exe unload</code> commands!</li>
+            <li>Forward logs continuously to an off-host SIEM so local tampering never hides the last events.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden Telemetry</h4>
+          <ul>
+            <li>Enable Process Creation <strong>4688 + Include command line in process creation events</strong> via GPO.</li>
+            <li>Enable PowerShell Script Block Logging (<strong>4104</strong>) + Module Logging (<strong>4103</strong>).</li>
+            <li>Deploy Sysmon with a tuned config and restrict Registry/Service permissions on Sysmon so standard users can't even read its rules.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Operational:</strong> <code>Microsoft-Windows-Sysmon/Operational.evtx</code> (IDs 1–29, plus 16 config change &amp; 255 error).</li>
+        <li><strong>PowerShell Operational:</strong> <code>Microsoft-Windows-PowerShell/Operational.evtx</code> (IDs 4103, 4104).</li>
+        <li><strong>Security Log:</strong> Enabled via <code>auditpol</code> / GPO Advanced Audit Policy Configuration.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Installing Sysmon with zero config (<code>Sysmon64 -i</code>) is best." <strong>Reality:</strong> Running Sysmon without an XML filter logs millions of noisy normal OS events, burying real attacks and filling disks; always use a tuned config like SwiftOnSecurity or Sysmon-Modular.</li>
+        <li><strong>Misconception:</strong> "Event 4688 includes the command line automatically." <strong>Reality:</strong> You MUST enable the separate GPO setting <em>Include command line in process creation events</em>!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Combine <strong>Advanced Audit Policy</strong> (4688+cmdline), <strong>PowerShell 4104</strong>, and <strong>Sysmon</strong> for complete endpoint visibility.</li>
+        <li>Know key Sysmon IDs: <strong>1</strong> (process), <strong>3</strong> (net), <strong>6</strong> (driver), <strong>7</strong> (DLL), <strong>8</strong> (thread), <strong>10</strong> (LSASS), <strong>12–14</strong> (reg), <strong>17–18</strong> (pipes), <strong>19–21</strong> (WMI), <strong>22</strong> (DNS).</li>
+        <li><strong>Sigma</strong> provides portable YAML detection rules translated to any SIEM.</li>
+        <li>Map every attack to its telemetry trail (e.g., 4769 RC4 for Kerberoasting, 4662 for DCSync, Sysmon 10 for LSASS).</li>
+        <li>Always forward logs to a central SIEM and alert on Sysmon 16 / Security 1102 tampering.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You install Sysmon and want to catch an attacker writing a hidden WMI Event Subscription for persistence. Which Sysmon Event IDs catch this?</summary><p>Sysmon Event IDs <strong>19, 20, and 21</strong> (WmiEvent Filter, Consumer, and FilterToConsumerBinding).</p></details>
+      <details class="qa"><summary>Q2: Why do defenders enable "Include command line in process creation events" alongside Event 4688?</summary><p>Without that policy setting, Event 4688 only logs that <code>powershell.exe</code> ran—not the actual arguments, scripts, or flags passed to it.</p></details>
+      <details class="qa"><summary>Q3: What is the purpose of Sigma rules in a SOC?</summary><p>Sigma is an open, vendor-neutral YAML format for writing detection signatures once and converting them automatically into Splunk, Elastic, QRadar, or Sentinel queries.</p></details>
+    </section>
+
+    <section class="ch" id="p8-hardening" data-group="Phase 8: Detection &amp; Defense" data-title="Windows Client &amp; Server Hardening Checklist">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 8 · Detection &amp; Defense</span>
+          <h2>38. Windows Client &amp; Server Hardening Checklist</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Windows Hardening</strong> is the systematic process of shrinking the attack surface across workstations, member servers, and Domain Controllers by turning off legacy insecure defaults, enforcing modern platform protections, segmenting network access, and applying least privilege. This chapter pulls together everything learned across Phases 1–8 into a practical, actionable checklist for both clients and servers.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Securing a House Before Going on Vacation</span>
+        Hardening isn't buying one fancy alarm—it is locking the back gate (<strong>Host Firewall</strong>), removing spare keys from under the mat (<strong>LAPS + No Local Admin</strong>), changing weak wooden doors to steel frames (<strong>Credential Guard, PPL, HVCI</strong>), shutting off unused gas valves (<strong>Disable SMBv1, LLMNR, NetBIOS, Print Spooler on DCs</strong>), and verifying every lock with a final walkthrough checklist!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Out of the box, Windows prioritizes backwards compatibility with 20-year-old networks and software (allowing LLMNR, optional SMB signing, MachineAccountQuota=10, and permissive local rules). Hardening closes those compatibility gaps safely.</p>
+
+      <h3>3. How it works in the background (Master Client &amp; Server Checklist)</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Category</th><th>Client / Workstation Baseline</th><th>Server &amp; Domain Controller Baseline</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Identity &amp; Accounts</strong></td><td>No local Admin for daily users; deploy <strong>Windows LAPS</strong>; UAC set to Always Notify for admins; disable Guest.</td><td>Enforce <strong>Tiered Admin</strong> (Tier 0 admins never log onto Tier 1/2!); add Tier 0 admins to <strong>Protected Users</strong>; use <strong>gMSAs</strong> for services; set <code>MachineAccountQuota=0</code>.</td></tr>
+            <tr><td><strong>Credentials &amp; LSASS</strong></td><td>Enable <strong>LSA Protection (RunAsPPL)</strong> + <strong>Credential Guard</strong>; keep WDigest disabled; BitLocker + TPM + PIN.</td><td>Enable PPL + Credential Guard; set <code>CachedLogonsCount=0–2</code>; protect Entra Connect &amp; AD FS as Tier 0.</td></tr>
+            <tr><td><strong>Network &amp; Protocols</strong></td><td>Disable <strong>SMBv1, LLMNR, NetBIOS, mDNS, WPAD</strong>; require <strong>SMB Signing</strong>; Firewall ON (block inbound 445/135/5985/3389 from other workstations!).</td><td>Require <strong>SMB Signing</strong>; on DCs enforce <strong>LDAP Signing (2)</strong> &amp; <strong>Channel Binding (2)</strong>; disable <strong>Print Spooler</strong> on DCs; require NLA + Restricted Admin/MFA on RDP.</td></tr>
+            <tr><td><strong>Execution &amp; Antivirus</strong></td><td>Defender RTP + Cloud + <strong>Tamper Protection</strong> + key <strong>ASR Rules</strong>; <strong>VBS + HVCI</strong> + Vulnerable Driver Blocklist; <strong>WDAC or AppLocker</strong> + disable PowerShell v2.</td><td>Same Defender/EDR + HVCI + WDAC/AppLocker; enforce <strong>EPA + HTTPS</strong> on AD CS (kill ESC8) + Strong Cert Mapping (<code>StrongCertificateBindingEnforcement=2</code>).</td></tr>
+            <tr><td><strong>Logging &amp; Audits</strong></td><td>4688 + CmdLine, PowerShell 4104, Firewall logging, Sysmon shipped to SIEM.</td><td>Expand Security.evtx to 512MB–1GB; audit 4662 (DCSync), 4768/4769, 4886/4887 (AD CS), 5136 (AD edits), 7045.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Run a quick read-only Hardening Audit One-Liner covering Defender, Firewall, SMB Signing, SMBv1, PPL, and VBS.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>[PSCustomObject]@{
+  SMBv1_Disabled       = -not (Get-SmbServerConfiguration).EnableSMB1Protocol
+  SMBSigning_Required  = (Get-SmbServerConfiguration).RequireSecuritySignature
+  Firewall_AllOn       = ((Get-NetFirewallProfile | Where-Object {$_.Enabled -eq $false}).Count -eq 0)
+  Defender_TamperProt  = (Get-MpComputerStatus).IsTamperProtected
+  LSASS_RunAsPPL       = ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" -Name RunAsPPL -ErrorAction SilentlyContinue).RunAsPPL -ge 1)
+  VBS_Running          = ((Get-CimInstance Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard).VirtualizationBasedSecurityStatus -eq 2)
+} | Format-List</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>SMBv1_Disabled      : True
+SMBSigning_Required : True
+Firewall_AllOn      : True
+Defender_TamperProt : True
+LSASS_RunAsPPL      : True
+VBS_Running         : True</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Every single check should return <code>True</code> on a hardened modern Windows workstation or server! Any <code>False</code> maps directly to a concrete VAPT hardening recommendation.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>What Attackers Hope You Forgot</h4>
+          <ul>
+            <li>Leaving one server without SMB signing, one workstation with a shared local Admin password (no LAPS), or one Domain Admin session exposed on a Tier 2 laptop.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>Continuous Verification</h4>
+          <ul>
+            <li>Run Microsoft Security Compliance Toolkit (SCT / Policy Analyzer), CIS Benchmarks, and defensive BloodHound/Certify scans quarterly—not just once!</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>Rollout Best Practice</h4>
+          <ul>
+            <li>Always deploy major changes (WDAC, LDAP Signing, NTLM blocking, ASR rules) in <strong>Audit Mode first</strong>, check Event Logs for legacy breakage, then switch to Enforce!</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Audit-Mode Verification Logs:</strong> LDAP <code>2889/3039</code>, AppLocker <code>8003</code>, WDAC <code>3076</code>, Defender ASR <code>1122</code>, NTLM Operational <code>8001–8004</code>.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Hardening once with a script keeps a domain secure forever." <strong>Reality:</strong> New software installs, IT exceptions, and new AD users cause configuration drift—hardening must be enforced continuously via GPO/Intune and re-audited regularly.</li>
+        <li><strong>Misconception:</strong> "Turning on everything in Enforce mode on Day 1 is smart." <strong>Reality:</strong> Turning on WDAC or LDAP signing without an Audit phase often breaks critical legacy business apps and forces admins to turn the control completely off!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Use <strong>Least Privilege + LAPS + Tiering + Protected Users</strong> to stop credential reuse and horizontal escalation.</li>
+        <li>Turn off legacy vectors: <strong>SMBv1, LLMNR, NetBIOS, WPAD, PowerShell v2</strong>, and DC <strong>Print Spooler</strong>.</li>
+        <li>Enforce <strong>SMB Signing, LDAP Signing, Channel Binding, RunAsPPL, Credential Guard, HVCI,</strong> and <strong>Tamper Protection</strong>.</li>
+        <li>Block workstation-to-workstation lateral ports (445/135/5985/3389) via Windows Firewall.</li>
+        <li>Always test strict controls in <strong>Audit Mode</strong> before enforcing!</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why should an organization deploy WDAC, ASR rules, and LDAP signing in Audit Mode first?</summary><p>Audit Mode logs what <em>would</em> have been blocked without breaking production workflows, allowing admins to fix legacy exceptions safely before flipping to Enforce Mode.</p></details>
+      <details class="qa"><summary>Q2: Which single pair of controls defeats both local Admin password reuse AND LSASS credential theft on workstations?</summary><p><strong>Windows LAPS</strong> (unique rotating local Admin passwords) + <strong>Credential Guard &amp; RunAsPPL</strong> (protects LSASS secrets in memory).</p></details>
+      <details class="qa"><summary>Q3: Name three legacy protocols/services that should be disabled across nearly all corporate Windows networks.</summary><p><strong>SMBv1</strong>, <strong>LLMNR</strong>, and <strong>NetBIOS over TCP/IP</strong> (plus Print Spooler on Domain Controllers and PowerShell v2).</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>

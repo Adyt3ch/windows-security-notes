@@ -78,6 +78,10 @@ Every chapter follows a consistent 9-part learning template:
 ### Phase 7: Privilege Escalation & Post-Exploitation
 35. [Local Privilege Escalation (Services, Unquoted Paths, Permissions, DLL, Tokens, AlwaysInstallElevated, Creds & BYOVD)](windows-security-notes.html#p7-local-privesc)
 36. [Lateral Movement, Credential Access & Persistence (Concept, Lab Command, Detection & Mitigation)](windows-security-notes.html#p7-lateral-cred-persist)
+
+### Phase 8: Detection & Defense
+37. [Sysmon, Auditing Policies, PowerShell Logging, Sigma Rules, EDR & Attack Hunting Playbook](windows-security-notes.html#p8-detection-hunting)
+38. [Windows Client & Server Hardening Checklist](windows-security-notes.html#p8-hardening)
 <!-- TOC_END -->
 
 ---
