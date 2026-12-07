@@ -1783,6 +1783,801 @@ C:\Windows\System32\whoami.exe</pre></div>
       <details class="qa"><summary>Q3: An attacker runs "wevtutil cl Security". Which event is immediately written into the freshly cleared Security log?</summary><p>Security Event ID <strong>1102</strong> ("The audit log was cleared"), recording the exact user account that cleared it.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 2: WHAT HAPPENS IN THE BACKGROUND
+         ============================================================ -->
+
+    <section class="ch" id="p2-double-click" data-group="Phase 2: Background Internals" data-title="When You Double-Click an Application Icon">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 2 · Background Internals</span>
+          <h2>9. What Happens When I Double-Click an Application Icon</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Double-clicking an icon on your desktop feels instant, yet Windows runs a detailed multi-stage launch pipeline behind the scenes. It resolves shortcut files (<code>.lnk</code>), asks Windows Explorer to launch the program, switches from User Mode to the Kernel to build a new process container, assigns your security ID card (<strong>Access Token</strong>), maps the program's DLL libraries into memory, runs hidden setup code (<strong>TLS callbacks</strong>), and finally hands control to the program's <code>main()</code> function.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Boarding a Flight at an Airport</span>
+        Clicking a shortcut is like reading a boarding pass that tells you which gate to go to. <strong>Explorer / ShellExecute</strong> checks your destination and hands you to <strong>CreateProcess</strong> (airport check-in). The <strong>Kernel</strong> builds your secure cabin seat (<code>EPROCESS</code>), staples your ID badge (<strong>Access Token</strong>) to your seat, loads your luggage (<strong>DLLs</strong> from the Import Table), performs final pre-flight checks (<strong>TLS callbacks</strong>), and then the pilot takes off (the <strong>Entry Point</strong>).
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Every running program needs isolated virtual memory, its own security permissions, shared code libraries (DLLs) so programs don't reinvent basic buttons or networking, and registration with the Windows display subsystem so its windows appear on your screen.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>1. Shortcut (.lnk) Resolution &amp; Explorer</strong><span><code>explorer.exe</code> detects the double-click. If the icon is a <code>.lnk</code> shortcut file, Explorer reads the target path, arguments, and working directory inside it.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>2. ShellExecuteEx &amp; Zone/AppLocker Checks</strong><span><code>ShellExecuteExW</code> checks if the file has a <code>Zone.Identifier</code> (Mark of the Web), triggers SmartScreen/Defender if downloaded, checks UAC manifest (does it need Elevation?), and calls <code>CreateProcessW</code>.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>3. CreateProcessW &rarr; NTDLL &rarr; Kernel Transition</strong><span><code>kernel32.dll</code> / <code>kernelbase.dll</code> validates the executable file (PE header) and calls <code>ntdll.dll!NtCreateUserProcess</code>, which executes a <code>syscall</code> into the kernel (<code>ntoskrnl.exe</code>).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>4. Kernel Process Creation &amp; Token Assignment</strong><span>The kernel creates the <code>EPROCESS</code> object, assigns the parent's <strong>Access Token</strong> (your user SID, groups, and privileges), links it to your <strong>Session</strong> (e.g., Session 1), creates the initial suspended thread (<code>ETHREAD</code>), and notifies the Windows subsystem (<code>csrss.exe</code>).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">5</div><div class="flow-body"><strong>5. Image Loader (LdrInitializeThunk) &amp; DLL Search Order</strong><span>When the thread starts in User Mode, <code>ntdll.dll</code>'s loader reads the program's <strong>Import Address Table (IAT)</strong> and loads needed DLLs (checking <code>KnownDLLs</code>, the app's own folder, <code>System32</code>, <code>Windows</code>, current directory, and <code>PATH</code>).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">6</div><div class="flow-body"><strong>6. Relocations, TLS Callbacks &amp; Entry Point</strong><span>If ASLR moved the binary in memory, the loader fixes addresses (relocations), runs any <strong>TLS (Thread Local Storage) callbacks</strong> (code that runs BEFORE <code>main()</code>!), and finally jumps to the PE <strong>AddressOfEntryPoint</strong> to show the app window.</span></div></div>
+      </div>
+
+      <pre class="ascii">[Double-Click .lnk] --&gt; explorer.exe --&gt; ShellExecuteExW (SmartScreen / UAC check)
+                                                |
+                                                v
+                                         CreateProcessW (kernel32.dll)
+                                                |
+                                                v
+                                         NtCreateUserProcess (ntdll.dll) --[syscall]--&gt; ntoskrnl.exe
+                                                                                         | (Builds EPROCESS,
+                                                                                         |  copies Token,
+                                                                                         |  notifies csrss.exe)
+                                                +----------------------------------------+
+                                                v
+ [App Window Opens] &lt;-- EntryPoint (main) &lt;-- TLS Callbacks &lt;-- IAT + DLL Loader (ntdll.dll)</pre>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Inspect a .lnk shortcut file's real target path and hidden arguments.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>$sh = New-Object -ComObject WScript.Shell; $lnk = $sh.CreateShortcut("$env:USERPROFILE\Desktop\*.lnk"); $lnk | Select-Object TargetPath, Arguments, WorkingDirectory</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>TargetPath                       Arguments WorkingDirectory
+----------                       --------- ----------------
+C:\Windows\System32\cmd.exe      /c ...    C:\Users\analyst\Desktop</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Malicious phishing <code>.lnk</code> files often pretend to be a PDF or folder icon while their <code>TargetPath</code> actually launches <code>cmd.exe</code>, <code>powershell.exe</code>, or <code>mshta.exe</code> with hidden flags!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check the parent process, session ID, and loaded DLL modules of a running app (e.g., notepad).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Start-Process notepad; Get-CimInstance Win32_Process -Filter "Name='notepad.exe'" | Select-Object ProcessId, ParentProcessId, SessionId, ExecutablePath</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ProcessId ParentProcessId SessionId ExecutablePath
+--------- --------------- --------- --------------
+     6420            5104         1 C:\Windows\System32\notepad.exe</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Interactive user apps should have <code>SessionId &gt;= 1</code> (never <code>0</code>) and a logical <code>ParentProcessId</code> (like <code>explorer.exe</code>). An app like <code>notepad.exe</code> spawned by <code>winword.exe</code> or <code>w3wp.exe</code> indicates suspicious execution!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List the DLLs loaded into a running process (such as notepad).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>(Get-Process notepad | Select-Object -First 1).Modules | Select-Object ModuleName, FileName | Select-Object -First 12</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ModuleName      FileName
+----------      --------
+notepad.exe     C:\Windows\System32\notepad.exe
+ntdll.dll       C:\Windows\SYSTEM32\ntdll.dll
+KERNEL32.DLL    C:\Windows\System32\KERNEL32.DLL
+KERNELBASE.dll  C:\Windows\System32\KERNELBASE.dll</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Notice <code>ntdll.dll</code>, <code>KERNEL32.DLL</code>, and <code>KERNELBASE.dll</code> are always present. Unexpected DLLs loaded from <code>AppData</code> or <code>Temp</code> suggest DLL hijacking or injection.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Malicious .lnk Files:</strong> Sending disguised shortcut files in phishing ZIPs that run PowerShell payloads while opening a decoy document.</li>
+            <li><strong>DLL Search-Order Hijacking:</strong> Dropping a malicious DLL into the application's own folder (Step 5 checks the app folder before <code>System32</code>!).</li>
+            <li><strong>TLS Callback Evasion &amp; Hollowing:</strong> Hiding malicious checks inside TLS callbacks before debuggers break on <code>main()</code>, or spawning a suspended process (<code>CREATE_SUSPENDED</code>) and replacing its memory before resuming (Process Hollowing).</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Watch parent-child process trees (Event ID <strong>4688</strong> / Sysmon <strong>1</strong>) for <code>explorer.exe</code> or Office launching shells.</li>
+            <li>Monitor Sysmon Event ID <strong>7</strong> (Image Loaded) for unsigned DLLs loading from writable user folders.</li>
+            <li>Check <code>Prefetch</code> (<code>C:\Windows\Prefetch\*.pf</code>) to prove an app was launched and see which DLLs it loaded.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Keep <strong>SmartScreen</strong> and <strong>Defender ASR rules</strong> enabled (specifically blocking Office/Adobe/scripts from spawning child processes).</li>
+            <li>Block <code>.lnk</code> attachments at email gateways and enforce <strong>WDAC/AppLocker</strong> allowlists so unknown executables in user folders cannot run.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4688 / Sysmon 1:</strong> Process creation showing exact parent process (<code>explorer.exe</code>), child process, and command line.</li>
+        <li><strong>Prefetch (<code>C:\Windows\Prefetch\APPNAME-HASH.pf</code>):</strong> Created on Windows workstations whenever an EXE launches; records run count, last 8 timestamps, and loaded DLLs/files.</li>
+        <li><strong>UserAssist Registry Key:</strong> <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist</code> tracks GUI apps double-clicked by the user (ROT13-encoded!).</li>
+        <li><strong>LNK Files &amp; RecentDocs:</strong> <code>%APPDATA%\Microsoft\Windows\Recent\</code> stores automatic <code>.lnk</code> files for opened documents.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "<code>main()</code> is always the first code that runs inside an EXE." <strong>Reality:</strong> <code>ntdll.dll</code> runs first, initializes loaded DLLs (<code>DllMain</code>), and runs any <strong>TLS Callbacks</strong> before <code>main()</code> ever executes!</li>
+        <li><strong>Misconception:</strong> "Double-clicking a shortcut runs the target directly without arguments." <strong>Reality:</strong> <code>.lnk</code> files can pass hidden command-line arguments and spoof their icon to look like a harmless Word/PDF file.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Double-clicking triggers <code>explorer.exe</code> &rarr; <code>ShellExecuteExW</code> &rarr; <code>CreateProcessW</code> &rarr; <code>NtCreateUserProcess</code> syscall.</li>
+        <li>The kernel creates <code>EPROCESS</code>, attaches the user's <strong>Access Token</strong>, and registers with <code>csrss.exe</code>.</li>
+        <li>The User Mode loader in <code>ntdll.dll</code> maps DLLs from the IAT using the Windows DLL search order.</li>
+        <li><strong>TLS callbacks</strong> run before the main entry point, making them popular for anti-debugging tricks.</li>
+        <li>Key execution artifacts include <strong>Event 4688/Sysmon 1</strong>, <strong>Prefetch</strong>, and <strong>UserAssist</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does an EXE inherit your permissions when you double-click it?</summary><p>During <code>NtCreateUserProcess</code>, the kernel duplicates the parent process's (<code>explorer.exe</code>'s) <strong>Access Token</strong> onto the new process unless UAC elevation or explicit credentials change it.</p></details>
+      <details class="qa"><summary>Q2: Which Registry key records GUI applications launched via Explorer in ROT13 encoding?</summary><p>The <code>UserAssist</code> key under <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist</code>.</p></details>
+      <details class="qa"><summary>Q3: Which code inside a PE executable runs BEFORE AddressOfEntryPoint (main)?</summary><p>Loaded DLL entry points (<code>DllMain</code>) and any <strong>TLS (Thread Local Storage) callbacks</strong>.</p></details>
+    </section>
+
+    <section class="ch" id="p2-login" data-group="Phase 2: Background Internals" data-title="What Happens When You Log In">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 2 · Background Internals</span>
+          <h2>10. What Happens When I Log In</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Logging into Windows is a secure handshake between the graphical login screen and the Windows authentication engine. When you type your password (or scan a fingerprint/PIN), Windows verifies your secret without letting random apps spy on your keystrokes, builds an <strong>Access Token</strong> listing your identity and group memberships, loads your personal desktop settings (<code>NTUSER.DAT</code>), and starts your graphical shell (<code>explorer.exe</code>).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Checking Into a High-Security Office</span>
+        Pressing <code>Ctrl+Alt+Del</code> walks you up to a protected security desk (<strong>Winlogon</strong>) behind bulletproof glass (the Secure Desktop). A receptionist (<strong>LogonUI.exe</strong>) asks for your ID and password, hands them privately to the background verification officer (<strong>LSASS.exe</strong>), who checks the company database (<strong>SAM</strong> or <strong>Active Directory</strong>). Once verified, LSASS issues your official building badge (<strong>Access Token</strong>), unlocks your personal locker (<strong>User Profile / NTUSER.DAT</strong>), and opens the office floor (<strong>explorer.exe</strong>).
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>If normal programs could display fake login boxes or intercept keystrokes on the login screen, malware could steal every password effortlessly. Windows isolates the login screen onto its own protected desktop and routes all credential verification strictly through <code>lsass.exe</code>.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>1. Winlogon.exe &amp; Secure Attention Sequence (SAS)</strong><span><code>winlogon.exe</code> runs in your interactive session and listens for <code>Ctrl+Alt+Del</code> (SAS), which switches to the isolated <strong>Winlogon Desktop</strong> that normal apps cannot read or fake.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>2. LogonUI.exe &amp; Credential Providers</strong><span>Winlogon spawns <code>LogonUI.exe</code>, which loads <strong>Credential Providers</strong> (Password, PIN/Windows Hello, Smart Card) to collect your credentials.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>3. LSASS.exe &amp; Authentication Packages (LsaLogonUser)</strong><span>Winlogon passes credentials via Local RPC/ALPC to <code>lsass.exe</code>. LSASS chooses the right <strong>Authentication Package</strong>: <code>Msv1_0.dll</code> (NTLM / local SAM check) or <code>Kerberos.dll</code> (Active Directory Domain Controller check).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>4. Access Token Creation</strong><span>If verified, LSASS collects all your group SIDs and privileges, calls the kernel to build your <strong>Primary Access Token</strong> (plus a restricted filtered token if UAC applies), and hands the token handle back to Winlogon.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">5</div><div class="flow-body"><strong>5. Profile Loading &amp; Group Policy</strong><span>Windows loads <code>C:\Users\&lt;User&gt;\NTUSER.DAT</code> into <code>HKCU</code> and applies user Group Policy / logon scripts.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">6</div><div class="flow-body"><strong>6. Userinit.exe &rarr; Explorer.exe &amp; Startup Apps</strong><span>Winlogon reads <code>HKLM\...\Winlogon\Userinit</code> (runs <code>userinit.exe</code> with your new token). <code>userinit.exe</code> launches the shell defined in <code>Winlogon\Shell</code> (<code>explorer.exe</code>), which then starts your <code>Run</code> keys and Startup folder programs, then exits.</span></div></div>
+      </div>
+
+      <pre class="ascii">[User types password in LogonUI.exe]
+         |
+         v
+   [winlogon.exe] ---ALPC---&gt; [lsass.exe]
+                                  |-- Local user? --&gt; Msv1_0.dll --&gt; checks SAM hive
+                                  |-- Domain user? -&gt; Kerberos.dll -&gt; talks to Domain Controller
+                                  v
+                       Creates Primary Access Token
+                                  |
+                                  v
+   [winlogon.exe] &lt;---------------+
+         |-- Loads C:\Users\&lt;User&gt;\NTUSER.DAT into HKCU
+         |-- Launches userinit.exe --&gt; starts explorer.exe --&gt; runs HKLM/HKCU Run keys</pre>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Inspect the Winlogon Userinit and Shell registry keys that control what launches at login.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Userinit &amp; reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>    Userinit    REG_SZ    C:\Windows\system32\userinit.exe,
+    Shell       REG_SZ    explorer.exe</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Any extra comma-separated executable appended to <code>Userinit</code> or replacing <code>explorer.exe</code> in <code>Shell</code> is classic persistence malware!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">View recent interactive logon events (Event ID 4624, Logon Type 2 or 10) and their Authentication Package.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4624} -MaxEvents 5 | Select-Object TimeCreated, @{N='LogonType';E={$_.Properties[8].Value}}, @{N='User';E={$_.Properties[5].Value}}, @{N='AuthPkg';E={$_.Properties[10].Value}}</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>TimeCreated           LogonType User    AuthPkg
+-----------           --------- ----    -------
+07-12-2026 09:05:11           2 analyst Negotiate</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>LogonType</code> (<code>2</code>=local keyboard, <code>10</code>=RDP, <code>3</code>=network) and <code>AuthPkg</code> (<code>Negotiate</code>, <code>Kerberos</code>, or <code>NTLM</code>).</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>LSASS Credential Dumping:</strong> Because <code>lsass.exe</code> holds hashes, Kerberos tickets, and DPAPI keys in memory after login, attackers dump LSASS memory (e.g., Mimikatz concepts in labs).</li>
+            <li><strong>Winlogon Persistence:</strong> Appending a backdoor path to <code>Winlogon\Userinit</code> or <code>Shell</code> so it runs every time anyone logs in.</li>
+            <li><strong>Malicious Credential Providers / SSPs:</strong> Registering a rogue Security Support Provider (SSP) DLL in <code>HKLM\SYSTEM\CurrentControlSet\Control\Lsa\Security Packages</code> so LSASS itself logs plaintext passwords!</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Sysmon Event ID <strong>10</strong> (ProcessAccess) targeting <code>lsass.exe</code> for credential dumping.</li>
+            <li>Monitor Registry edits to <code>Winlogon</code> and <code>Control\Lsa\Security Packages</code> (Sysmon Event <strong>13</strong>).</li>
+            <li>Watch <strong>4624 / 4625</strong> logons outside business hours or unusual Logon Types (e.g., Type 10 RDP from unknown IPs).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Enable <strong>LSA Protection (RunAsPPL)</strong> and <strong>Credential Guard</strong> so even Admin tools cannot read LSASS memory.</li>
+            <li>Enable <strong>Require Ctrl+Alt+Del</strong> for interactive logon to enforce the Secure Attention Sequence.</li>
+            <li>Limit interactive and RDP logins via GPO (<code>Deny log on locally</code> / <code>Deny log on through RDP</code> for service accounts).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4624 / 4625:</strong> Logon success and failure with Logon Type, Source IP, and Authentication Package.</li>
+        <li><strong>Security Event ID 4672:</strong> Special privileges assigned to the new Admin logon.</li>
+        <li><strong>Security Event ID 4647 / 4634:</strong> User logoff events.</li>
+        <li><strong><code>NTUSER.DAT</code> &amp; <code>UsrClass.dat</code>:</strong> Updated timestamps when the user logs in and out.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "<code>explorer.exe</code> checks your password." <strong>Reality:</strong> <code>explorer.exe</code> doesn't even start until AFTER <code>winlogon.exe</code> and <code>lsass.exe</code> finish authenticating you and building your token.</li>
+        <li><strong>Misconception:</strong> "If a domain laptop is offline, Windows can't log you in." <strong>Reality:</strong> Windows stores up to the last 10 domain password verifiers (<code>DCC2</code> / MsCachev2) in <code>HKLM\SECURITY\Cache</code> for offline login!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Winlogon.exe</strong> handles the Secure Desktop and calls <strong>LogonUI.exe</strong> to collect credentials.</li>
+        <li><strong>LSASS.exe</strong> verifies credentials via <code>Msv1_0</code> (NTLM/SAM) or <code>Kerberos</code> (AD) and creates the <strong>Access Token</strong>.</li>
+        <li>Windows loads the user's <code>NTUSER.DAT</code> into <code>HKCU</code> and applies policies.</li>
+        <li><code>userinit.exe</code> launches <code>explorer.exe</code> (configured in <code>Winlogon\Shell</code>) and startup entries.</li>
+        <li>Protect <code>lsass.exe</code> with <strong>PPL</strong> and <strong>Credential Guard</strong>, and monitor <code>Winlogon</code>/<code>Lsa</code> registry keys.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does pressing Ctrl+Alt+Del protect you from a fake login screen drawn by malware?</summary><p><code>Ctrl+Alt+Del</code> is handled directly by the Windows kernel (Secure Attention Sequence), which switches exclusively to the protected Winlogon Desktop where standard user malware cannot draw windows or read keystrokes.</p></details>
+      <details class="qa"><summary>Q2: Which process actually builds your Access Token after verifying your password?</summary><p><code>lsass.exe</code> (Local Security Authority Subsystem Service) invokes the kernel to construct the Access Token.</p></details>
+      <details class="qa"><summary>Q3: Where can an attacker add a persistent binary inside the Winlogon registry key?</summary><p>In the <code>Userinit</code> or <code>Shell</code> values under <code>HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon</code>.</p></details>
+    </section>
+
+    <section class="ch" id="p2-boot" data-group="Phase 2: Background Internals" data-title="What Happens When Windows Boots">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 2 · Background Internals</span>
+          <h2>11. What Happens When Windows Boots</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>The <strong>Windows Boot Process</strong> is the chain of trust from the moment you press the power button until the login screen appears. Hardware firmware (<strong>UEFI</strong>) checks cryptographic signatures (<strong>Secure Boot</strong>), hands off to the Windows Boot Manager, loads the Windows Kernel (<code>ntoskrnl.exe</code>) and drivers, and starts the core User Mode system processes: <code>smss.exe</code>, <code>csrss.exe</code>, <code>wininit.exe</code>, <code>services.exe</code>, and <code>lsass.exe</code>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Waking Up a Factory</span>
+        Pressing power wakes the night watchman (<strong>UEFI</strong>), who checks the factory manager's signed ID badge (<strong>Secure Boot</strong>) before unlocking the main gate (<strong>Boot Manager</strong>). The manager starts the power plant (<strong>ntoskrnl.exe</strong>), then wakes the floor foreman (<strong>smss.exe</strong>), who starts two shifts: the basement machinery shift (<strong>Session 0: wininit, services, lsass</strong>) and the front-desk shift (<strong>Session 1: winlogon</strong>) ready for workers to arrive.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>When a computer powers on, RAM is empty and there is no operating system running yet. A staged boot chain initializes hardware step-by-step while verifying digital signatures at every stage so rootkits cannot silently hijack the machine before antivirus starts.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>1. Power-On &rarr; UEFI Firmware &amp; Secure Boot</strong><span>UEFI initializes CPU, RAM, and disks. If <strong>Secure Boot</strong> is on, UEFI checks that the Windows Boot Manager's digital signature matches trusted certificates in firmware (and records measurements into the <strong>TPM</strong> chip for BitLocker).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>2. Boot Manager (bootmgfw.efi) &amp; BCD</strong><span><code>bootmgfw.efi</code> (on the hidden EFI System Partition) reads the <strong>BCD (Boot Configuration Data)</strong> database to locate your Windows installation and launches <code>winload.efi</code>.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>3. OS Loader (winload.efi) &rarr; Kernel &amp; Boot Drivers</strong><span><code>winload.efi</code> verifies and loads <code>ntoskrnl.exe</code> (the Kernel), <code>hal.dll</code> (Hardware Abstraction Layer), the <code>SYSTEM</code> registry hive, and Boot-Start drivers (including ELAM — Early Launch Anti-Malware, like Defender's <code>WdBoot.sys</code>!).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>4. Kernel Initializes &amp; Starts smss.exe</strong><span><code>ntoskrnl.exe</code> initializes memory, interrupts, and the <code>System</code> (PID 4) process, then launches the very first User Mode process: <code>smss.exe</code> (Session Manager Subsystem).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">5</div><div class="flow-body"><strong>5. smss.exe Creates Session 0 &amp; Session 1</strong><span><code>smss.exe</code> sets up environment variables, loads KnownDLLs, creates <strong>Session 0</strong> (spawning <code>csrss.exe</code> and <code>wininit.exe</code>), and creates <strong>Session 1</strong> (spawning <code>csrss.exe</code> and <code>winlogon.exe</code>).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">6</div><div class="flow-body"><strong>6. wininit.exe Launches Core Security &amp; Services</strong><span>Inside Session 0, <code>wininit.exe</code> spawns <code>services.exe</code> (Service Control Manager, which starts all Auto-Start services and <code>svchost.exe</code> groups), <code>lsass.exe</code> (Authentication), and <code>lsm.exe</code> (Local Session Manager).</span></div></div>
+      </div>
+
+      <pre class="ascii">UEFI + Secure Boot --&gt; bootmgfw.efi (reads BCD) --&gt; winload.efi
+                                                        |
+                                                        v
+[System PID 4] (ntoskrnl.exe + ELAM + Boot Drivers) --&gt; [smss.exe]
+                                                            |
+                  +-----------------------------------------+---------------------------------+
+                  | (Session 0: Background OS)                                                | (Session 1: User)
+                  v                                                                           v
+     [csrss.exe] + [wininit.exe]                                                 [csrss.exe] + [winlogon.exe]
+                        |                                                                           |
+        +---------------+---------------+                                                           v
+        v               v               v                                                     [LogonUI.exe]
+  [services.exe]   [lsass.exe]     [lsm.exe]
+        |
+        +--&gt; [svchost.exe] groups, Defender, EventLog, etc.</pre>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check whether Secure Boot is enabled and view the exact Boot Mode (UEFI vs Legacy BIOS).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Confirm-SecureBootUEFI; $env:firmware_type</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>True
+UEFI</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>True</code> and <code>UEFI</code>. If <code>Confirm-SecureBootUEFI</code> returns <code>False</code> or errors, Secure Boot is off (weakening bootkit and BitLocker protection).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">View the Windows Boot Configuration Data (BCD) entries (requires Administrator).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>bcdedit /enum</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Windows Boot Loader
+-------------------
+identifier              {current}
+device                  partition=C:
+path                    \Windows\system32\winload.efi
+description             Windows 11
+nx                      OptIn
+testsigning             No</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Make sure <code>testsigning</code> is NOT <code>Yes</code> and <code>nointegritychecks</code> is NOT enabled! Attackers enable testsigning to load unsigned malicious kernel drivers.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Verify the parent-child hierarchy and session IDs of core boot processes.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-CimInstance Win32_Process | Where-Object {$_.Name -in 'smss.exe','csrss.exe','wininit.exe','services.exe','lsass.exe','winlogon.exe'} | Select-Object Name, ProcessId, ParentProcessId, SessionId</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name         ProcessId ParentProcessId SessionId
+----         --------- --------------- ---------
+smss.exe           412               4         0
+csrss.exe          564             556         0
+wininit.exe        632             556         0
+services.exe       704             632         0
+lsass.exe          720             632         0
+winlogon.exe       788             624         1</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> There must be ONLY ONE <code>lsass.exe</code> (Session 0, parent <code>wininit.exe</code>) and ONE <code>services.exe</code> (Session 0, parent <code>wininit.exe</code>). Notice <code>wininit</code>/<code>winlogon</code> show an exited parent PID because the temporary child <code>smss.exe</code> terminates after spawning them!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Bootkits / UEFI Rootkits:</strong> Infecting the EFI partition or disabling Secure Boot to hijack <code>bootmgfw.efi</code> before the OS loads.</li>
+            <li><strong>BCD Tampering:</strong> Running <code>bcdedit /set testsigning on</code> or disabling recovery/safe-boot options during ransomware attacks.</li>
+            <li><strong>Process Masquerading:</strong> Naming malware <code>lsass.exe</code> or <code>svchost.exe</code> and running it in Session 1 or from <code>C:\Temp</code> instead of <code>System32</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Compare running core processes against expected Session IDs, parent PIDs, and exact paths (<code>C:\Windows\System32\...</code>).</li>
+            <li>Alert on any execution of <code>bcdedit.exe</code> changing <code>testsigning</code>, <code>recoveryenabled</code>, or <code>bootstatuspolicy</code> (Event ID <strong>4688</strong> / Sysmon <strong>1</strong>).</li>
+            <li>Verify TPM Measured Boot / Device Health Attestation in enterprise environments.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Enable <strong>UEFI + Secure Boot + TPM 2.0 + BitLocker</strong> (full chain of trust!).</li>
+            <li>Protect UEFI BIOS settings with a strong firmware password and disable booting from untrusted USB drives.</li>
+            <li>Keep <strong>ELAM (Early Launch Anti-Malware)</strong> active so Defender inspects boot drivers first.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>System Event ID 6005 / 6009 / 12:</strong> EventLog started / OS info / Kernel boot started.</li>
+        <li><strong>Security Event ID 4608:</strong> Windows is starting up (logged by LSASS initialization).</li>
+        <li><strong>Microsoft-Windows-Kernel-Boot/Operational:</strong> Records Secure Boot status, VSM/VBS initialization, and Measured Boot status.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Antivirus starts after you log into the desktop." <strong>Reality:</strong> Microsoft Defender's ELAM driver (<code>WdBoot.sys</code>) loads during Step 3 right alongside <code>ntoskrnl.exe</code>—before third-party boot drivers and long before login!</li>
+        <li><strong>Misconception:</strong> "Seeing two <code>csrss.exe</code> processes means you are hacked." <strong>Reality:</strong> One <code>csrss.exe</code> runs in Session 0 and one runs in Session 1 (and more if multiple users log in); check their path (<code>System32</code>) and Session ID.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Boot chain: <strong>UEFI (Secure Boot)</strong> &rarr; <code>bootmgfw.efi</code> (BCD) &rarr; <code>winload.efi</code> &rarr; <code>ntoskrnl.exe</code> + ELAM.</li>
+        <li><code>smss.exe</code> launches Session 0 (<code>csrss.exe</code> + <code>wininit.exe</code>) and Session 1 (<code>csrss.exe</code> + <code>winlogon.exe</code>).</li>
+        <li><code>wininit.exe</code> spawns <code>services.exe</code>, <code>lsass.exe</code>, and <code>lsm.exe</code> in Session 0.</li>
+        <li>Normal systems have only ONE <code>lsass.exe</code> and ONE <code>services.exe</code>, both in Session 0 from <code>System32</code>.</li>
+        <li>Secure the boot chain with <strong>UEFI Secure Boot + TPM + BitLocker</strong> and watch <code>bcdedit</code> abuse.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You see a process named lsass.exe running in Session 1 with ParentProcessId belonging to explorer.exe. What is this?</summary><p>A masquerading malicious process! Real <code>lsass.exe</code> ALWAYS runs in <strong>Session 0</strong>, spawned by <code>wininit.exe</code>, from <code>C:\Windows\System32\lsass.exe</code>.</p></details>
+      <details class="qa"><summary>Q2: What does ELAM (Early Launch Anti-Malware) do during boot?</summary><p>ELAM starts inside <code>winload.efi</code> before other third-party boot drivers so the antivirus can inspect every kernel driver before it initializes.</p></details>
+      <details class="qa"><summary>Q3: Why would an attacker run "bcdedit /set testsigning on" (and reboot)?</summary><p>To weaken Driver Signature Enforcement so Windows allows loading self-signed or unsigned malicious kernel drivers.</p></details>
+    </section>
+
+    <section class="ch" id="p2-uninstall" data-group="Phase 2: Background Internals" data-title="When You Uninstall an App (Leftovers, Forensics &amp; SSD/TRIM)">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 2 · Background Internals</span>
+          <h2>12. What Happens When I Uninstall an Application (Leftovers, Secure Deletion &amp; TRIM)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>When you click "Uninstall" in Windows Settings, the app disappears from your desktop—but <strong>its data is almost NEVER completely erased</strong>. An uninstaller only removes the files and registry keys it explicitly knows about. User configs in <code>AppData</code>, shared files in <code>ProgramData</code>, leftover Registry entries, Windows execution history (<strong>Prefetch</strong>, <strong>Shimcache</strong>, <strong>Amcache</strong>), <strong>Jump Lists</strong>, and <strong>Event Logs</strong> stay behind. Furthermore, when a file is deleted, Windows only deletes its catalog pointer, leaving the actual bytes sitting on the disk until overwritten (unless wiped securely or cleared by an SSD's <strong>TRIM</strong> command).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Moving Out of a Hotel Room</span>
+        Uninstalling an app is like checking out of a hotel and taking your suitcase. Your clothes are gone, but your name is still in the hotel guestbook (<strong>Event Logs &amp; Amcache</strong>), security cameras still remember when you entered (<strong>Prefetch &amp; Shimcache</strong>), your sticky notes are still in the drawer (<strong>AppData &amp; Registry</strong>), and if you threw papers in the bin, the shredding only removes the index label until the next guest fills the room!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Uninstallers keep user data in <code>AppData</code> and Registry so that if you reinstall the app later, your settings aren't lost. Meanwhile, Windows keeps execution caches (Prefetch, Shimcache, Amcache) to speed up app launches and check software compatibility, and deletes files by unlinking pointers because overwriting gigabytes of disk blocks every time you delete a file would make your PC painfully slow.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. Where Application Leftovers Remain After Uninstall</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Artifact Location</th><th>What Stays Behind</th><th>Forensic &amp; VAPT Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>C:\Program Files\</code> &amp; <code>Program Files (x86)</code></td><td>Custom logs, plugins, or modified configs not in the original MSI manifest</td><td>May contain database connection strings or leftover service binaries</td></tr>
+            <tr><td><code>C:\Users\&lt;User&gt;\AppData\Roaming|Local|LocalLow</code></td><td>User profiles, browser caches, SSH keys, saved app configs, tokens</td><td>Almost NEVER touched by uninstallers! Goldmine for credential hunting &amp; forensics</td></tr>
+            <tr><td><code>C:\ProgramData\</code></td><td>Machine-wide app configs, license files, logs</td><td>Often retains config files with plaintext passwords or weak folder ACLs</td></tr>
+            <tr><td><strong>Registry Leftovers</strong></td><td><code>HKCU\Software\&lt;App&gt;</code>, <code>HKLM\Software\&lt;App&gt;</code>, <code>MUICache</code>, <code>UserAssist</code></td><td>Proves the app was installed and used, even after uninstall</td></tr>
+            <tr><td><strong>Prefetch</strong> (<code>C:\Windows\Prefetch\*.pf</code>)</td><td>App name, run count, last 8 run timestamps, loaded DLLs/files</td><td>Proves the executable ran even if the binary and folder were deleted</td></tr>
+            <tr><td><strong>Shimcache</strong> (<code>AppCompatCache</code> in <code>SYSTEM</code>)</td><td>File paths, file sizes, last-modified timestamps of executables</td><td>Records programs that existed/ran on the machine (written on shutdown/flush)</td></tr>
+            <tr><td><strong>Amcache</strong> (<code>C:\Windows\AppCompat\Programs\Amcache.hve</code>)</td><td>Full path, <strong>SHA1 hash</strong>, publisher, and version of installed/run EXEs</td><td>Gives investigators the exact SHA1 hash of a deleted tool!</td></tr>
+            <tr><td><strong>Jump Lists &amp; LNKs</strong></td><td><code>%APPDATA%\Microsoft\Windows\Recent\AutomaticDestinations</code></td><td>Shows exact files opened inside the uninstalled application</td></tr>
+            <tr><td><strong>Event Logs &amp; Recycle Bin</strong></td><td><code>MsiInstaller</code> logs (Application), 4688/Sysmon 1, and deleted installer EXEs in <code>$Recycle.Bin</code></td><td>Timeline of when it was installed, launched, and uninstalled</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>B. How File Deletion Works on Disk, Recovery, Secure Delete &amp; SSD TRIM</h4>
+      <pre class="ascii">[Normal Delete / Uninstall]
+  1. MFT entry marked "Free/Unallocated"   2. $Bitmap marks clusters "Available"
+  3. ACTUAL FILE BYTES REMAIN ON DISK --&gt; File recovery tools (Autopsy, PhotoRec) carve data back!
+
+[Hard Drive (HDD) Secure Deletion: sdelete / cipher /w]
+  Overwrite data clusters with zeros or random bytes --&gt; Old bytes destroyed permanently.
+
+[Solid-State Drive (SSD) &amp; TRIM]
+  Windows sends TRIM command --&gt; SSD controller marks NAND blocks invalid &amp; garbage-collects/zeroes them!
+  (Result: Deleted files on SSDs often become unrecoverable within seconds/minutes, YET wear-leveling
+   means old copies in spare NAND blocks might still escape single-pass file overwrites like sdelete!)</pre>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check Prefetch files and MsiInstaller install/uninstall events in the Application log.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ChildItem C:\Windows\Prefetch\*.pf -ErrorAction SilentlyContinue | Select-Object Name, LastWriteTime | Select-Object -First 8; Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='MsiInstaller'} -MaxEvents 5 | Select-Object TimeCreated, Id, Message</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name                         LastWriteTime
+----                         -------------
+CMD.EXE-89305D47.pf          07-12-2026 11:30:12
+NOTEPAD.EXE-D8414F97.pf      07-12-2026 11:25:01
+
+TimeCreated           Id Message
+-----------           -- -------
+07-12-2026 10:12:44 1034 Windows Installer removed the product. Product Name: LabTool.</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Prefetch <code>.pf</code> files prove an executable ran even if an attacker uninstalled or deleted the tool afterward! <code>MsiInstaller</code> Event IDs <code>1033</code> (installed) and <code>1034</code> (removed) track MSI software changes.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check whether TRIM is enabled on SSDs (0 = TRIM active) and securely wipe free space on a test folder/drive.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>fsutil behavior query DisableDeleteNotify</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>NTFS DisableDeleteNotify = 0  (Enabled)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>0</code> means TRIM is enabled—Windows immediately notifies the SSD when files are deleted, making raw disk recovery much harder on SSDs compared to HDDs.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Built-in Windows command to overwrite all unallocated (deleted) free space on C:\ (takes time on large drives!).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>cipher /w:C:\Lab\EmptyFolder</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>To remove as much data as possible, please close all other applications while running CIPHER /W.
+Writing 0x00 ... Writing 0xFF ... Writing Random Numbers ...</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>cipher /w</code> writes <code>0x00</code>, then <code>0xFF</code>, then random bytes across all free disk space on that volume (leaving existing active files untouched). Sysinternals <code>sdelete.exe -p 3 file.txt</code> shreds individual files on HDDs.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Recovering Secrets:</strong> Finding deleted scripts, old backups, or leftover <code>AppData</code> configs containing passwords after an admin thought an app was removed.</li>
+            <li><strong>Anti-Forensics:</strong> Attackers delete their tools and run <code>sdelete</code> or <code>cipher /w</code> to wipe unallocated space and cover tracks.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li><strong>Uninstalling doesn't erase history:</strong> Investigators recover proof of uninstalled attack tools using <strong>Prefetch</strong>, <strong>Shimcache</strong>, <strong>Amcache</strong> (gives SHA1 hash!), and <strong>Event 4688</strong>.</li>
+            <li>Alert on anti-forensic wiping commands like <code>sdelete</code>, <code>cipher /w</code>, or deleting <code>C:\Windows\Prefetch\*.pf</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Use <strong>Full Disk Encryption (BitLocker)</strong> so retired or stolen drives are cryptographically unreadable without needing slow multi-pass wipes (crypto-shredding!).</li>
+            <li>Manually audit and clean <code>AppData</code> and <code>ProgramData</code> when decommissioning sensitive apps or handing over machines.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Application Event IDs 1033 / 1034 / 11707 / 11724:</strong> MSI application installation and uninstallation records.</li>
+        <li><strong>Artifacts:</strong> <code>C:\Windows\Prefetch\</code>, <code>C:\Windows\AppCompat\Programs\Amcache.hve</code>, Registry <code>AppCompatCache</code> (Shimcache), <code>%APPDATA%\Microsoft\Windows\Recent\AutomaticDestinations\</code> (Jump Lists), and <code>$Recycle.Bin</code>.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Uninstalling a program wipes all traces of it from Windows." <strong>Reality:</strong> User data in <code>AppData</code>, Registry keys, Prefetch, Shimcache, Amcache, and Event Logs remain unless explicitly scrubbed.</li>
+        <li><strong>Misconception:</strong> "Running <code>sdelete</code> on a single file guarantees zero remnants on an SSD." <strong>Reality:</strong> Because SSD controllers use wear-leveling, overwriting a file often writes to a NEW physical flash block while leaving the old copy temporarily in unmapped flash blocks—full-disk encryption (BitLocker) is the real defense on SSDs.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Uninstalling removes the main app files, NOT <code>AppData</code>, <code>ProgramData</code>, Registry leftovers, Prefetch, Amcache, Jump Lists, or Logs.</li>
+        <li>Normal deletion only marks the MFT record and clusters as free; raw bytes remain until overwritten.</li>
+        <li>Tools like <code>sdelete</code> and built-in <code>cipher /w</code> overwrite free disk space to block carving recovery.</li>
+        <li>On SSDs, <strong>TRIM</strong> clears unallocated blocks quickly, while wear-leveling makes single-file shredding unreliable compared to BitLocker.</li>
+        <li>Forensic analysts use <strong>Amcache</strong> (SHA1), <strong>Prefetch</strong> (run count/times), and <strong>Shimcache</strong> to prove deleted tools existed and ran.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: An attacker installed a tool, ran it once, and then uninstalled and deleted it. Which two Windows artifacts can still prove the binary's path, run time, and SHA1 hash?</summary><p><strong>Prefetch</strong> (proves execution count and timestamps) and <strong>Amcache.hve</strong> (records the full file path and SHA1 hash).</p></details>
+      <details class="qa"><summary>Q2: Why can deleted files still be recovered after normal deletion on a traditional hard drive?</summary><p>Windows only marks the file's MFT entry and disk clusters as free/available; the actual file contents stay on the drive sectors until new data overwrites them.</p></details>
+      <details class="qa"><summary>Q3: What is the difference between running "cipher /w:C:\" and using BitLocker on an SSD?</summary><p><code>cipher /w</code> writes 0x00, 0xFF, and random bytes over unallocated free space (which may miss wear-leveled SSD blocks), whereas BitLocker encrypts every sector at all times so deleted data is unreadable without the key.</p></details>
+    </section>
+
+    <section class="ch" id="p2-delete-format" data-group="Phase 2: Background Internals" data-title="Deleting Files, Emptying Recycle Bin &amp; Formatting">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 2 · Background Internals</span>
+          <h2>13. What Happens When I Delete a File, Empty the Recycle Bin, or Format a Drive</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Deletion in Windows has three very different levels: moving to the <strong>Recycle Bin</strong> (not deleted at all—just renamed into a hidden folder), <strong>Shift+Delete / Emptying Recycle Bin</strong> (unlinking the file's MFT record so bytes wait to be overwritten), and <strong>Formatting a drive</strong> (Quick Format creates a fresh empty file system table while leaving old data intact; Full Format zeros out sectors).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Library Book</span>
+        <strong>Recycle Bin:</strong> Moving a book from the main shelf into a "Discard Cart" in the corner—you can still read it and put it back. <strong>Emptying the Recycle Bin:</strong> Tearing the book's card out of the library catalog, while the book itself sits on the shelf until someone replaces it. <strong>Quick Format:</strong> Throwing away the ENTIRE catalog binder and putting a blank binder on the desk—all the books are still sitting on the shelves! <strong>Full Format:</strong> Shredding every page of every book on every shelf.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>The Recycle Bin saves humans from accidental mistakes. Quick Format lets you prepare a multi-terabyte disk in 3 seconds instead of waiting hours to zero every sector.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>Normal Delete (to Recycle Bin)</strong><span>Windows moves the file into hidden <code>C:\$Recycle.Bin\&lt;User-SID&gt;\</code> and splits it into two files: <code>$Rxxxxxx.&lt;ext&gt;</code> (the actual untouched file data) and <code>$Ixxxxxx.&lt;ext&gt;</code> (metadata storing the original path, file size, and deletion timestamp!).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>Shift+Delete or Empty Recycle Bin</strong><span>Windows updates the NTFS <code>$MFT</code> flag from "In Use" to "Free", frees its clusters in <code>$Bitmap</code>, logs the deletion in <code>$UsnJrnl</code>, and sends a TRIM hint if it's an SSD.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>Quick Format (<code>format D: /Q</code>)</strong><span>Writes a brand-new empty <code>$MFT</code>, <code>$Bitmap</code>, and volume boot record. Old user files remain intact in disk sectors until overwritten (and can often be recovered with tools like TestDisk or R-Studio).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>Full Format (<code>format D:</code> without <code>/Q</code>)</strong><span>Since Windows Vista, a Full Format performs a Quick Format AND writes <code>0x00</code> zeros across every single sector on the volume—permanently destroying prior data on both HDDs and USB sticks.</span></div></div>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Inspect your user's hidden Recycle Bin metadata ($I) and content ($R) files.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>dir /a C:\$Recycle.Bin</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>07-12-2026  09:10 AM    &lt;DIR&gt;          S-1-5-21-1982736450-1122334455-998877665-1001</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Inside each user's SID folder, pairs of <code>$I...</code> and <code>$R...</code> files show deleted items sorted per user SID—useful in both forensics and VAPT when checking if a user "deleted" sensitive files.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">View the NTFS Change Journal (USN Journal) status that tracks file creations, renames, and deletions.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>fsutil usn queryjournal C:</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Usn Journal ID   : 0x01db48a912345678
+First Usn        : 0x0000000041200000
+Next Usn         : 0x00000000439a8120</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Every file deletion writes a <code>FILE_DELETE</code> record into <code>$UsnJrnl:$J</code>—even Shift+Delete leaves a trail in the USN Journal!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Recycle Bin Mining:</strong> Checking <code>C:\$Recycle.Bin</code> during post-exploitation for deleted config files, KeePass databases, or scripts.</li>
+            <li><strong>Quick-Formatted USB/Drives:</strong> Recovering sensitive corporate files from "wiped" drives that were only Quick-Formatted before resale.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Inspect <code>$I</code> files in <code>$Recycle.Bin</code> to see original filenames and exact deletion times.</li>
+            <li>Parse <code>$UsnJrnl</code> and <code>$LogFile</code> to reconstruct mass file deletions (e.g., ransomware deleting originals after encrypting).</li>
+            <li>Enable Security Event ID <strong>4663 / 4660</strong> (Object Deleted) on critical file shares.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Always use <strong>Full Format</strong> (or BitLocker encryption + key destruction) before disposing of or reusing drives.</li>
+            <li>Remind users that pressing Delete does not remove sensitive files—train staff on secure handling.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong><code>C:\$Recycle.Bin\&lt;SID&gt;\$I*</code> &amp; <code>$R*</code>:</strong> Deletion metadata and intact file contents.</li>
+        <li><strong><code>$UsnJrnl:$J</code> &amp; <code>$MFT</code>:</strong> Records file delete/rename actions and unallocated records.</li>
+        <li><strong>Security Event ID 4660 / 4663:</strong> Object deleted (if SACL auditing is configured on the folder).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Quick Format erases everything on a USB drive." <strong>Reality:</strong> Quick Format only replaces the file table; all previous files remain recoverable with basic tools.</li>
+        <li><strong>Misconception:</strong> "Files inside the Recycle Bin all belong to one shared pool." <strong>Reality:</strong> Each user gets their own subfolder inside <code>C:\$Recycle.Bin\</code> named after their exact SID.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Normal Delete moves files to <code>C:\$Recycle.Bin\&lt;SID&gt;\</code> as <code>$R</code> (data) and <code>$I</code> (metadata) files.</li>
+        <li>Emptying the Recycle Bin / Shift+Delete frees the MFT record and logs to <code>$UsnJrnl</code>, leaving bytes until overwritten (or TRIMmed).</li>
+        <li><strong>Quick Format</strong> resets the file table only; <strong>Full Format</strong> writes zeros across every sector.</li>
+        <li>Volume Shadow Copies may also keep snapshots of deleted files until purged.</li>
+        <li>Always use <strong>BitLocker</strong> or a <strong>Full Format</strong> before retiring storage media.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Inside C:\$Recycle.Bin\S-1-5-21-...-1001\, what is stored inside $I1A2B3C.txt vs $R1A2B3C.txt?</summary><p><code>$I1A2B3C.txt</code> stores metadata (original file path, size, and deletion timestamp), while <code>$R1A2B3C.txt</code> stores the actual deleted file's contents.</p></details>
+      <details class="qa"><summary>Q2: You Quick-Format a 16 GB USB stick containing confidential PDFs and hand it out. Can someone recover the PDFs?</summary><p>Yes! Quick Format only writes a new empty file system table; the raw PDF bytes remain on the USB sectors and can be carved out with recovery tools.</p></details>
+      <details class="qa"><summary>Q3: Which built-in NTFS artifact logs file deletions even if the Recycle Bin was bypassed with Shift+Delete?</summary><p>The NTFS Update Sequence Number Journal (<code>$UsnJrnl</code>) and MFT/LogFile records.</p></details>
+    </section>
+
+    <section class="ch" id="p2-usb-share-cmd" data-group="Phase 2: Background Internals" data-title="USB Plug-In, Network Shares &amp; Running Commands">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 2 · Background Internals</span>
+          <h2>14. What Happens When I Plug in a USB, Open a Network Share, or Run a Command</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Three everyday actions trigger major Windows subsystems under the hood: <strong>plugging in a USB drive</strong> wakes Plug-and-Play (PnP) hardware drivers and stamps serial numbers permanently in the Registry; <strong>opening a network share</strong> (<code>\\server\share</code>) triggers name resolution, SMB negotiation, and automatic NTLM/Kerberos credential handshakes; and <strong>running a command in CMD or PowerShell</strong> invokes shell parsing, PATH/alias resolution, AMSI scanning, and process creation.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Three Security Checkpoints</span>
+        <strong>USB Plug-in</strong> is a delivery truck pulling into your loading dock: the gate guard writes down the truck's VIN plate (serial number) and license plate (drive letter) forever in the logbook (<code>USBSTOR</code>). <strong>Opening a Network Share</strong> is walking up to a partner building's door: Windows looks up the address (DNS/LLMNR), knocks on port 445 (SMB), and automatically flashes your work badge (NTLM/Kerberos credentials!)—even if the door turns out to be a trap! <strong>Running a Command</strong> is speaking to an interpreter who checks your words against an antivirus scanner (AMSI) before calling the kernel.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Plug-and-Play makes hardware work instantly without manual driver setup; automatic SMB authentication lets users open shared folders smoothly without retyping passwords; and shell pipelines integrate security scanning directly into script execution.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. Plugging in a USB Drive</h4>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>1. USB Enumeration &amp; PnP Manager</strong><span>USB hub detects voltage change and queries the device's Vendor ID (<code>VID</code>), Product ID (<code>PID</code>), and unique <strong>Serial Number</strong>.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>2. Driver Load &amp; Registry Recording</strong><span><code>setupapi.dev.log</code> records the first-time install. Windows writes permanent device details under <code>HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR</code> and maps a drive letter in <code>MountedDevices</code>.</span></div></div>
+      </div>
+
+      <h4>B. Opening a Network Share (<code>\\fileserver\docs</code>)</h4>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>1. Name Resolution (DNS &rarr; LLMNR / NetBIOS Fallback!)</strong><span>Windows asks DNS for <code>fileserver</code>. If DNS fails (e.g., typo like <code>\\filesrvr</code>), Windows broadcasts <strong>LLMNR / NetBIOS-NS</strong> on the local subnet asking "Who is filesrvr?"</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>2. MUP &rarr; SMB Client (TCP 445) &rarr; Auto-Authentication</strong><span>The Multiple UNC Provider (<code>mup.sys</code>) routes the path to the SMB redirector (<code>mrxsmb.sys</code>), connects to TCP 445, and <strong>automatically sends your Kerberos ticket or Net-NTLMv2 challenge-response</strong> to authenticate!</span></div></div>
+      </div>
+
+      <h4>C. Running a Command in CMD vs PowerShell</h4>
+      <ul>
+        <li><strong>CMD:</strong> Parses batch variables/pipes &rarr; checks built-in internal commands (<code>dir</code>, <code>echo</code>, <code>copy</code>) &rarr; if external, searches Current Directory then <code>%PATH%</code> &rarr; calls <code>CreateProcessW</code> &rarr; triggers Event <strong>4688</strong> / Sysmon <strong>1</strong>.</li>
+        <li><strong>PowerShell:</strong> Parses into an Abstract Syntax Tree (AST) &rarr; resolves cmdlet/alias/function/external command &rarr; passes script buffer to <strong>AMSI (<code>amsi.dll</code>)</strong> so Defender inspects it BEFORE running &rarr; logs to <strong>Event 4104</strong> (Script Block) &rarr; runs .NET methods in memory or spawns external processes.</li>
+      </ul>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List every USB storage device ever plugged into this Windows machine (forensic history).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Enum\USBSTOR\*\*" | Select-Object FriendlyName, PSChildName</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>FriendlyName              PSChildName
+------------              -----------
+SanDisk Ultra USB 3.0     4C530001230419112452&amp;0</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Even after a USB stick is unplugged, <code>USBSTOR</code> remembers its exact brand, model, and unique serial number (<code>PSChildName</code>)!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List active SMB share connections and cached UNC sessions.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-SmbConnection; net use</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ServerName   ShareName UserName     Dialect NumOpens
+----------   --------- --------     ------- --------
+FILESRV01    Finance   CORP\analyst 3.1.1   2</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Check the SMB <code>Dialect</code> (<code>3.1.1</code> is modern/encrypted; <code>1.0</code> is dangerous legacy SMBv1) and any unexpected outbound connections.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>BadUSB / Rubber Ducky:</strong> Plugging in a malicious USB disguised as a keyboard that types PowerShell download cradles in 2 seconds.</li>
+            <li><strong>LLMNR/NBT-NS Poisoning (Responder):</strong> Waiting for a user to mistype a network share (<code>\\filesrvr</code>), answering the broadcast, and capturing their <strong>Net-NTLMv2</strong> hash over SMB!</li>
+            <li><strong>AMSI Bypass in PowerShell:</strong> Patching <code>AmsiScanBuffer</code> in PowerShell's own process memory so malicious scripts run undetected.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Inspect <code>USBSTOR</code>, <code>setupapi.dev.log</code>, and <code>Microsoft-Windows-DriverFrameworks-UserMode/Operational</code> (Event 2003/2100) for rogue USB insertions.</li>
+            <li>Monitor SMB Client logs and outbound port 445 traffic to untrusted internal or external IPs.</li>
+            <li>Monitor PowerShell Event <strong>4104</strong> (fires even if AMSI is bypassed in memory!).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li><strong>Disable LLMNR and NetBIOS over TCP/IP</strong> via Group Policy and block outbound SMB (port 445) at the perimeter firewall.</li>
+            <li>Use Device Control (Defender / Group Policy) to block unapproved USB storage or HID devices.</li>
+            <li>Enable PowerShell Constrained Language Mode + Script Block Logging (4104).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>USB History:</strong> <code>HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR</code>, <code>C:\Windows\INF\setupapi.dev.log</code> (exact first-connect timestamp!), and <code>HKLM\SYSTEM\MountedDevices</code>.</li>
+        <li><strong>Network Share History:</strong> <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2</code> and SMBClient Operational log.</li>
+        <li><strong>Command Execution:</strong> <code>ConsoleHost_history.txt</code> (PowerShell), PowerShell Event <code>4104</code>, Security <code>4688</code>, and Sysmon <code>1</code>.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Windows asks for permission before sending your credentials to a network share." <strong>Reality:</strong> When you try to open ANY UNC path (even embedded in a Word document or webpage!), Windows automatically tries Single Sign-On by sending your Kerberos/Net-NTLMv2 auth automatically.</li>
+        <li><strong>Misconception:</strong> "Unplugging a USB stick leaves no trace." <strong>Reality:</strong> <code>USBSTOR</code> and <code>setupapi.dev.log</code> keep permanent records of the device's model and serial number.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Plugging in a USB permanently logs Vendor/Product/Serial info in <code>USBSTOR</code> and timestamps in <code>setupapi.dev.log</code>.</li>
+        <li>Opening <code>\\server\share</code> triggers DNS (or LLMNR/NetBIOS fallback) and automatic SMB authentication on TCP 445.</li>
+        <li>LLMNR/NetBIOS fallback + automatic NTLM auth is why Responder attacks work on misconfigured networks.</li>
+        <li>CMD runs internal commands or searches Current Dir &rarr; <code>PATH</code>; PowerShell filters scripts through <strong>AMSI</strong> and logs to <strong>Event 4104</strong>.</li>
+        <li>Harden by disabling LLMNR/NetBIOS, blocking outbound TCP 445, enforcing USB device control, and enabling PowerShell logging.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: A user accidentally types \\sharedrive instead of \\shareserver into Windows Explorer. Why can an attacker on the same Wi-Fi/LAN steal their Net-NTLMv2 hash?</summary><p>When DNS cannot find <code>sharedrive</code>, Windows falls back to broadcasting an <strong>LLMNR/NetBIOS</strong> query on the local network. An attacker running Responder answers "I am sharedrive", and Windows automatically sends the user's Net-NTLMv2 challenge-response to SMB port 445.</p></details>
+      <details class="qa"><summary>Q2: Which Registry key and log file prove a specific SanDisk USB serial number was plugged in on a given date?</summary><p><code>HKLM\SYSTEM\CurrentControlSet\Enum\USBSTOR</code> (serial number &amp; model) and <code>C:\Windows\INF\setupapi.dev.log</code> (first installation timestamp).</p></details>
+      <details class="qa"><summary>Q3: Which Windows component scans PowerShell scripts right before execution, and which Event ID logs the decoded script block?</summary><p><strong>AMSI (Antimalware Scan Interface)</strong> scans the buffer, and <strong>Event ID 4104</strong> in <code>Microsoft-Windows-PowerShell/Operational</code> logs the full script block.</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>

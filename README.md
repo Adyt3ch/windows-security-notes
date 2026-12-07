@@ -38,6 +38,14 @@ Every chapter follows a consistent 9-part learning template:
 6. [Command Line Basics (CMD, PowerShell, Built-in Admin Tools)](windows-security-notes.html#p1-cli-basics)
 7. [Environment Variables, PATH & How Windows Finds Executables](windows-security-notes.html#p1-env-path)
 8. [Windows Event Logs (.evtx, Key Event IDs, Event Viewer, wevtutil & Get-WinEvent)](windows-security-notes.html#p1-event-logs)
+
+### Phase 2: What Happens in the Background
+9. [What Happens When I Double-Click an Application Icon](windows-security-notes.html#p2-double-click)
+10. [What Happens When I Log In](windows-security-notes.html#p2-login)
+11. [What Happens When Windows Boots](windows-security-notes.html#p2-boot)
+12. [What Happens When I Uninstall an Application (Leftovers, Secure Deletion & TRIM)](windows-security-notes.html#p2-uninstall)
+13. [What Happens When I Delete a File, Empty the Recycle Bin, or Format a Drive](windows-security-notes.html#p2-delete-format)
+14. [What Happens When I Plug in a USB, Open a Network Share, or Run a Command](windows-security-notes.html#p2-usb-share-cmd)
 <!-- TOC_END -->
 
 ---
