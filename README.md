@@ -1,5 +1,7 @@
 # Windows Internals & Security Notes (Beginner to Advanced VAPT)
 
+> **🌐 Read Online (GitHub Pages):** [https://adyt3ch.github.io/windows-security-notes/](https://adyt3ch.github.io/windows-security-notes/)
+
 A complete, beginner-friendly, plain-English handbook on **Windows Internals, Security Architecture, Networking, Active Directory, Privilege Escalation, Detection Engineering, and Reverse Engineering** — written specifically from a **Vulnerability Assessment and Penetration Testing (VAPT)** and defensive security perspective.
 
 > **⚠️ Lab Only / Authorized Use Notice**
