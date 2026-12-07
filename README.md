@@ -46,6 +46,14 @@ Every chapter follows a consistent 9-part learning template:
 12. [What Happens When I Uninstall an Application (Leftovers, Secure Deletion & TRIM)](windows-security-notes.html#p2-uninstall)
 13. [What Happens When I Delete a File, Empty the Recycle Bin, or Format a Drive](windows-security-notes.html#p2-delete-format)
 14. [What Happens When I Plug in a USB, Open a Network Share, or Run a Command](windows-security-notes.html#p2-usb-share-cmd)
+
+### Phase 3: Windows Internals
+15. [Processes, Threads, Handles, Objects & Object Manager](windows-security-notes.html#p3-proc-thread-obj)
+16. [Virtual Memory, Paging, PE File Format, DLLs & DLL Hijacking](windows-security-notes.html#p3-vmem-pe-dll)
+17. [System Calls, NTDLL, Win32 API & WOW64](windows-security-notes.html#p3-syscalls-wow64)
+18. [Services and the Service Control Manager (services.exe)](windows-security-notes.html#p3-scm)
+19. [Inter-Process Communication (IPC): Named Pipes, RPC, COM/DCOM & ALPC](windows-security-notes.html#p3-ipc)
+20. [Sessions, Session 0 Isolation & Window Stations](windows-security-notes.html#p3-sessions-winstation)
 <!-- TOC_END -->
 
 ---

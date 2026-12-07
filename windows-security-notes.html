@@ -2578,6 +2578,708 @@ FILESRV01    Finance   CORP\analyst 3.1.1   2</pre></div>
       <details class="qa"><summary>Q3: Which Windows component scans PowerShell scripts right before execution, and which Event ID logs the decoded script block?</summary><p><strong>AMSI (Antimalware Scan Interface)</strong> scans the buffer, and <strong>Event ID 4104</strong> in <code>Microsoft-Windows-PowerShell/Operational</code> logs the full script block.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 3: WINDOWS INTERNALS
+         ============================================================ -->
+
+    <section class="ch" id="p3-proc-thread-obj" data-group="Phase 3: Windows Internals" data-title="Processes, Threads, Handles &amp; Object Manager">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 3 · Windows Internals</span>
+          <h2>15. Processes, Threads, Handles, Objects &amp; Object Manager</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>In Windows, a <strong>Process</strong> is a container that holds virtual memory, an access token, and loaded code—it does NOT run code itself. A <strong>Thread</strong> is the actual worker inside a process that runs CPU instructions. Everything Windows manages (files, registry keys, processes, tokens, mutexes) is treated as a standardized <strong>Object</strong> controlled by the kernel's <strong>Object Manager</strong>. To touch an object, a process asks for a <strong>Handle</strong>—a numbered ticket stored in the process's private handle table.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Restaurant Kitchen</span>
+        A <strong>Process</strong> is the restaurant building (it has its own kitchen space, pantry, and business license/token). <strong>Threads</strong> are the chefs actually cooking inside that kitchen. Every ingredient, oven, and door is a kernel <strong>Object</strong> guarded by the head storekeeper (<strong>Object Manager</strong>). When a chef asks to open the fridge, the storekeeper checks the chef's permissions once and hands back a numbered keycard—a <strong>Handle</strong> (<code>0x48</code>). From then on, the chef just shows handle <code>0x48</code> to read/write without re-checking permissions every millisecond.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Treating everything as a kernel Object managed by one Object Manager lets Windows enforce security (ACLs), reference counting, and auditing in ONE consistent place rather than writing separate permission checks for files, keys, and processes.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>Every process has two halves: a protected Kernel-mode structure (<code>EPROCESS</code>) and a readable User-mode structure inside its own memory called the <strong>PEB (Process Environment Block)</strong>, which lists its command line, environment variables, and loaded DLLs. Likewise, every thread has a kernel <code>ETHREAD</code> and user-mode <code>TEB</code>.</p>
+      <pre class="ascii">USER MODE (Process Memory)                KERNEL MODE (Ring 0)
++-------------------------------+         +-----------------------------------+
+| PEB (CommandLine, Loaded DLLs)| &lt;-----&gt; | EPROCESS (PID, Token, VAD Tree)   |
+| TEB (Thread Stack, LastError) | &lt;-----&gt; | ETHREAD (CPU Registers, State)    |
+|                               |         |                                   |
+| Handle 0x44 --&gt; Handle Table ----------&gt;| Object Manager (\BaseNamedObjects)|
+|                 (GrantedAccess:         |   |--&gt; File Object (secret.txt)   |
+|                  PROCESS_ALL_ACCESS)    |   |--&gt; Process Object (lsass.exe) |
++-------------------------------+         +-----------------------------------+</pre>
+      <p>When Program A calls <code>OpenProcess(PROCESS_VM_READ, ..., PID_of_LSASS)</code>, the Object Manager checks Program A's Access Token against <code>lsass.exe</code>'s security descriptor. If allowed, it puts a handle into Program A's Handle Table marked with <code>PROCESS_VM_READ</code> rights.</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Inspect thread counts and open handle counts per running process.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-Process | Sort-Object Handles -Descending | Select-Object -First 8 Name, Id, Handles, @{N='Threads';E={$_.Threads.Count}}</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name        Id Handles Threads
+----        -- ------- -------
+System       4    3140     210
+explorer  5104    2450      68
+lsass      720    1620      14</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Sudden spikes in open handles or threads in a process (possible memory/handle leak, or injection creating remote threads). Use Sysinternals <code>handle.exe</code> or Process Explorer to see exact objects held by a PID!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Use Sysinternals Handle (if installed in lab) or tasklist to inspect processes and modules.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>tasklist /v /fi "IMAGENAME eq lsass.exe"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Image Name   PID Session Name Session# Mem Usage Status  User Name
+========== ===== ============ ======== ========= ======= ====================
+lsass.exe    720 Services            0 24,512 K  Unknown NT AUTHORITY\SYSTEM</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Verify User Name is <code>NT AUTHORITY\SYSTEM</code> and Session# is <code>0</code>.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Process Injection:</strong> Calling <code>OpenProcess</code> &rarr; <code>VirtualAllocEx</code> &rarr; <code>WriteProcessMemory</code> &rarr; <code>CreateRemoteThread</code> to inject shellcode into a legitimate process like <code>explorer.exe</code>.</li>
+            <li><strong>Handle Hijacking / Duplication:</strong> Finding an existing privileged process that already holds a handle to <code>lsass.exe</code> and duplicating that handle, or stealing a Token from a process handle.</li>
+            <li><strong>PEB Masquerading:</strong> Modifying a child process's own PEB <code>CommandLine</code> in User Mode to spoof what monitoring tools read!</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Sysmon Event ID <strong>8</strong> (CreateRemoteThread) for one process creating a thread inside another.</li>
+            <li>Monitor Sysmon Event ID <strong>10</strong> (ProcessAccess) for suspicious <code>GrantedAccess</code> masks (like <code>0x1FFFFF</code> or <code>0x1010</code>) opened against <code>lsass.exe</code>.</li>
+            <li>Use kernel callbacks (<code>ObRegisterCallbacks</code>) in EDRs to strip dangerous handle rights before returning the handle.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Enable <strong>Protected Process Light (PPL)</strong> on LSASS so non-PPL processes cannot open <code>PROCESS_VM_READ</code> handles to it.</li>
+            <li>Never grant <code>SeDebugPrivilege</code> to standard users or non-essential service accounts.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 8 (CreateRemoteThread):</strong> Flags cross-process thread creation (classic injection).</li>
+        <li><strong>Sysmon Event ID 10 (ProcessAccess):</strong> Logs source process, target process, and exact hex <code>GrantedAccess</code> bitmask.</li>
+        <li><strong>Sysinternals WinObj / Process Explorer:</strong> Lets analysts browse live Object Manager namespaces (<code>\BaseNamedObjects</code>, <code>\Device</code>) and handle tables.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "A process executes instructions." <strong>Reality:</strong> A process is passive memory and resources; <strong>threads</strong> execute instructions. A process with zero threads is dead.</li>
+        <li><strong>Misconception:</strong> "Windows checks file ACLs every time you call ReadFile." <strong>Reality:</strong> Windows checks ACLs once when you open the <strong>Handle</strong> (<code>CreateFile</code>), stores the granted permissions in the kernel Handle Table, and uses that handle for fast reads afterward.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Processes</strong> hold memory, handles, and tokens (<code>EPROCESS</code>/<code>PEB</code>); <strong>Threads</strong> run CPU instructions (<code>ETHREAD</code>/<code>TEB</code>).</li>
+        <li>The kernel <strong>Object Manager</strong> standardizes security checks across files, keys, processes, and pipes.</li>
+        <li>A <strong>Handle</strong> is an index into a process's kernel handle table caching granted access rights.</li>
+        <li>Cross-process handle abuse and remote threads power Process Injection and LSASS dumping.</li>
+        <li>Detect with <strong>Sysmon 8</strong> and <strong>Sysmon 10</strong>, and protect sensitive processes with <strong>PPL</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: What is stored in the PEB (Process Environment Block) vs EPROCESS?</summary><p><code>PEB</code> lives in User Mode memory inside the process (storing command line, loaded DLL list, and env vars—and can be modified by the process itself), whereas <code>EPROCESS</code> lives safely in Kernel Mode (storing PID, Access Token pointer, and handle table).</p></details>
+      <details class="qa"><summary>Q2: Why do EDRs use ObRegisterCallbacks in the kernel?</summary><p>To intercept handle-open requests (like <code>OpenProcess</code> on <code>lsass.exe</code>) in real time and strip dangerous access rights (like <code>PROCESS_VM_READ</code>) before the handle is handed back.</p></details>
+      <details class="qa"><summary>Q3: Which two Sysmon Event IDs directly expose process injection and LSASS handle access?</summary><p>Sysmon Event ID <strong>8</strong> (CreateRemoteThread) and Event ID <strong>10</strong> (ProcessAccess).</p></details>
+    </section>
+
+    <section class="ch" id="p3-vmem-pe-dll" data-group="Phase 3: Windows Internals" data-title="Virtual Memory, PE Format, DLLs &amp; Hijacking">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 3 · Windows Internals</span>
+          <h2>16. Virtual Memory, Paging, PE File Format, DLLs &amp; DLL Hijacking</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows gives every process its own private illusion of RAM called <strong>Virtual Memory</strong>, translated to real physical RAM (or the <code>pagefile.sys</code> disk file) via <strong>Paging</strong>. Programs and libraries stored on disk follow the <strong>PE (Portable Executable)</strong> format (<code>.exe</code>, <code>.dll</code>, <code>.sys</code>). <strong>DLLs (Dynamic Link Libraries)</strong> are shared helper modules loaded into a process at runtime—and if a program searches an insecure folder when loading a DLL, an attacker can swap in a rogue library (<strong>DLL Hijacking</strong>).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Private Apartments &amp; Shared Toolkits</span>
+        <strong>Virtual Memory</strong> is like an apartment building where every tenant thinks their apartment starts at Room #1 (<code>0x00400000</code>), while the building manager (<strong>Memory Manager / Page Tables</strong>) maps those room numbers to different real rooms or overflow storage (<code>pagefile.sys</code>). A <strong>PE file</strong> is a standard shipping crate with a manifest label (Headers), code tools (<code>.text</code>), and a list of outside parts it needs to borrow (<strong>IAT</strong>). <strong>DLL Hijacking</strong> is a repairman asking for "a wrench" without specifying the locked tool room—and grabbing a booby-trapped wrench left on the hallway table!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Virtual memory isolates processes so Chrome cannot accidentally read KeePass's RAM, and paging lets Windows run programs larger than physical RAM. PE headers give the OS loader a standard blueprint for mapping code and data with strict memory permissions (Read, Write, Execute), and DLLs avoid duplicating the same Windows API code inside every single EXE.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. Virtual Memory &amp; Memory Protections</h4>
+      <p>64-bit Windows gives each User Mode process 128 TB of virtual address space. Memory pages (4 KB chunks) have strict protections managed by the CPU and kernel <strong>VAD (Virtual Address Descriptor)</strong> tree: e.g., <code>PAGE_READONLY</code>, <code>PAGE_READWRITE</code> (data/heap/stack), <code>PAGE_EXECUTE_READ</code> (code), and risky <code>PAGE_EXECUTE_READWRITE</code> (<code>RWX</code>—often seen in shellcode loaders or JIT engines).</p>
+
+      <h4>B. PE (Portable Executable) Anatomy</h4>
+      <pre class="ascii">+------------------------------------------------------------------+
+| DOS Header ("MZ" magic bytes 0x4D 0x5A) + DOS Stub               |
++------------------------------------------------------------------+
+| NT Headers ("PE\0\0" signature + FileHeader + OptionalHeader)    |
+|   -&gt; Architecture (x86/x64), AddressOfEntryPoint, ImageBase, ASLR|
+|   -&gt; Data Directories: Import Table (IAT), Export Table (EAT)    |
++------------------------------------------------------------------+
+| Section Table &amp; Sections:                                        |
+|   .text  (Executable code - RX)      .rdata (Read-only &amp; IAT)    |
+|   .data  (Global variables - RW)     .rsrc  (Icons, manifests)   |
++------------------------------------------------------------------+</pre>
+
+      <h4>C. Standard Windows DLL Search Order (SafeDllSearchMode Enabled by Default)</h4>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>KnownDLLs &amp; Manifest / Side-by-Side</strong><span>Core system DLLs listed in <code>HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs</code> (like <code>kernel32.dll</code>, <code>ntdll.dll</code>) are ALWAYS loaded safely from <code>System32</code>.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>1. The Directory from Which the Application Loaded</strong><span>Checked FIRST! If an app runs from a writable folder (like <code>Downloads</code> or <code>C:\CustomApp</code>), any missing DLL placed next to it wins!</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>2. System Directory (C:\Windows\System32) &rarr; 3. 16-bit System &rarr; 4. Windows Dir</strong><span>Checked in order if not found in the app folder.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>5. Current Working Directory &rarr; 6. Directories in %PATH%</strong><span>If an app tries to load a non-existent ("phantom") DLL, Windows walks all the way down to <code>%PATH%</code>!</span></div></div>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Inspect the MZ/PE magic header bytes and KnownDLLs protection list.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>$b = [System.IO.File]::ReadAllBytes("C:\Windows\System32\notepad.exe")[0..1]; [System.Text.Encoding]::ASCII.GetString($b); Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>MZ
+advapi32 : advapi32.dll
+kernel32 : kernel32.dll
+ntdll    : ntdll.dll</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Every PE binary starts with <code>MZ</code>. Notice that DLLs NOT listed in <code>KnownDLLs</code> (such as <code>version.dll</code>, <code>dbghelp.dll</code>, or <code>winhttp.dll</code>) are frequent targets for DLL side-loading/hijacking!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check DLLs loaded by a process or use Sysinternals sigcheck/dumpbin in a lab.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>tasklist /m version.dll</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Image Name                     PID Modules
+========================= ======== ============================================
+explorer.exe                  5104 VERSION.dll</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Shows every running process currently importing <code>version.dll</code>—great for understanding which non-KnownDLLs apps depend on.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>DLL Side-Loading:</strong> Copying a legitimate signed EXE (e.g., an updater) into a writable folder alongside a malicious unsigned DLL of the same name it imports—abusing the signed EXE's trust!</li>
+            <li><strong>Search-Order / Phantom DLL Hijacking:</strong> Dropping a missing DLL (discovered with Sysinternals ProcMon filtering <code>NAME NOT FOUND</code> on <code>*.dll</code>) into a writable app folder or writable <code>%PATH%</code> folder.</li>
+            <li><strong>Unbacked Memory / RWX Injection:</strong> Allocating <code>PAGE_EXECUTE_READWRITE</code> memory via <code>VirtualAlloc</code> that is NOT backed by a PE file on disk to hide Cobalt Strike / shellcode.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Enable Sysmon Event ID <strong>7</strong> (Image Loaded) and alert on unsigned or mismatched-signer DLLs loaded by signed Microsoft/vendor binaries.</li>
+            <li>Use EDR memory scanners (or Volatility / Pe-sieve in forensics) to flag executable memory pages NOT backed by a disk file, or mismatched PE headers in RAM.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Developers: call <code>SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)</code> or pass full absolute paths to <code>LoadLibraryEx</code>.</li>
+            <li>Admins: keep app folders and System <code>PATH</code> non-writable by users, and enable <strong>WDAC / Code Integrity</strong> to block unsigned DLLs from loading.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 7 (Image Loaded):</strong> Logs every DLL loaded into a process, its hash, and digital signature status.</li>
+        <li><strong><code>C:\pagefile.sys</code> &amp; <code>hiberfil.sys</code>:</strong> Can contain unencrypted fragments of process memory paged out to disk (unless BitLocker or pagefile clearing is enabled).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Putting a fake <code>kernel32.dll</code> next to an EXE hijacks it." <strong>Reality:</strong> <code>kernel32.dll</code> is in <code>KnownDLLs</code>, so Windows ignores the local folder and loads it straight from <code>System32</code>. Attackers target non-KnownDLLs like <code>version.dll</code> or custom app DLLs.</li>
+        <li><strong>Misconception:</strong> "A signed EXE means everything inside its process is safe." <strong>Reality:</strong> If the signed EXE loads an unsigned DLL via side-loading, the unsigned DLL's <code>DllMain</code> runs freely inside that trusted process!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Virtual Memory</strong> isolates each process; <strong>Paging</strong> maps virtual pages to physical RAM or <code>pagefile.sys</code>.</li>
+        <li>Windows binaries use the <strong>PE format</strong> (<code>MZ</code> header, sections <code>.text</code>/<code>.rdata</code>/<code>.data</code>, IAT/EAT).</li>
+        <li>DLL Search Order checks <strong>KnownDLLs</strong> &rarr; <strong>Application folder</strong> &rarr; <code>System32</code> &rarr; Current Dir &rarr; <code>%PATH%</code>.</li>
+        <li><strong>DLL Hijacking / Side-loading</strong> exploits apps loading non-KnownDLLs from writable app or PATH folders.</li>
+        <li>Detect with <strong>Sysmon 7</strong> and memory-backing checks; harden with strict ACLs, WDAC, and safe <code>LoadLibraryEx</code> flags.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: How do VAPT testers quickly discover if a privileged Windows app is vulnerable to missing/phantom DLL hijacking in a lab?</summary><p>Run Sysinternals <strong>Process Monitor (ProcMon)</strong> filtering for the target process, <code>Operation is CreateFile</code>, <code>Path ends with .dll</code>, and <code>Result is NAME NOT FOUND</code>, then check if any missing path is writable by a standard user.</p></details>
+      <details class="qa"><summary>Q2: Why can't you hijack kernel32.dll by placing a fake copy in the same folder as notepad.exe?</summary><p>Because <code>kernel32.dll</code> is registered in <code>KnownDLLs</code>, forcing the loader to always map the genuine copy from <code>System32</code>.</p></details>
+      <details class="qa"><summary>Q3: What is suspicious about a memory region marked PAGE_EXECUTE_READWRITE (RWX) with no file mapped behind it?</summary><p>Normal Windows code sections are <code>RX</code> (Read-Execute) and backed by a signed PE/DLL file on disk; unbacked <code>RWX</code> regions strongly indicate injected shellcode or reflective DLL loading.</p></details>
+    </section>
+
+    <section class="ch" id="p3-syscalls-wow64" data-group="Phase 3: Windows Internals" data-title="System Calls, NTDLL, Win32 API &amp; WOW64">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 3 · Windows Internals</span>
+          <h2>17. System Calls, NTDLL, Win32 API &amp; WOW64</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Programs cannot talk directly to hardware or kernel structures. Instead, they call documented <strong>Win32 API</strong> functions (like <code>CreateFileW</code> in <code>kernel32.dll</code>), which forward the request to Windows' internal <strong>Native API</strong> inside <code>ntdll.dll</code> (like <code>NtCreateFile</code>). <code>ntdll.dll</code> then runs a CPU <strong>System Call (<code>syscall</code>)</strong> to cross into Kernel Mode. When a 32-bit app runs on 64-bit Windows, <strong>WOW64</strong> acts as a translator between 32-bit calls and the 64-bit kernel.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Ordering at a Foreign Restaurant</span>
+        You (your app) speak English and read the friendly English menu (<strong>Win32 API</strong>: <code>kernel32.dll</code>). Your waiter (<strong>ntdll.dll</strong>) translates your order into a secret numeric kitchen ticket code (<strong>Syscall Number / SSN</strong>, like <code>0x55</code>) and slides it through the kitchen window (the CPU <strong>syscall</strong> instruction) to the chef (<strong>ntoskrnl.exe</strong>). If a 32-bit tourist walks in, <strong>WOW64</strong> acts as an extra interpreter converting their 32-bit menu choices into 64-bit kitchen orders!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Microsoft reserves the right to change internal kernel syscall numbers between every Windows 10/11 build! By telling developers to only call stable Win32 APIs (<code>kernel32.dll</code>, <code>advapi32.dll</code>), old apps keep working across Windows updates because Microsoft updates <code>ntdll.dll</code> to match the kernel.</p>
+
+      <h3>3. How it works in the background</h3>
+      <pre class="ascii">Normal App Call Flow:
+  [App] --&gt; Win32 API (kernel32.dll!VirtualAllocEx)
+              --&gt; Native API (ntdll.dll!NtAllocateVirtualMemory)
+                    [EDRs often place User-Mode Hooks HERE inside ntdll.dll!]
+                    --&gt; mov r10, rcx; mov eax, 0x18 (SSN); syscall
+                          ================= Ring 3 -&gt; Ring 0 =================
+                          --&gt; SSDT (System Service Dispatch Table) in ntoskrnl.exe
+                          --&gt; Executes kernel NtAllocateVirtualMemory
+
+WOW64 (32-bit app on 64-bit Windows):
+  [32-bit App] --&gt; 32-bit ntdll.dll (SysWOW64) --&gt; wow64cpu.dll ("Heaven's Gate" far jump)
+                                                     --&gt; switches CPU to 64-bit mode
+                                                     --&gt; 64-bit ntdll.dll --&gt; syscall!</pre>
+      <p>Notice why EDRs care so much about <code>ntdll.dll</code>: almost every Windows program MUST pass through <code>ntdll.dll</code> before hitting the kernel. Many security products inject a DLL into new processes and replace the first few bytes of <code>ntdll.dll</code> functions (like <code>NtAllocateVirtualMemory</code>) with a jump to the EDR's inspection routine (<strong>User-Mode API Hooking</strong>).</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Compare 64-bit System32 vs 32-bit SysWOW64 ntdll.dll and check if a process is WOW64.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-Item C:\Windows\System32\ntdll.dll, C:\Windows\SysWOW64\ntdll.dll | Select-Object FullName, Length</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>FullName                        Length
+--------                        ------
+C:\Windows\System32\ntdll.dll  2148320
+C:\Windows\SysWOW64\ntdll.dll  1764280</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Two distinct <code>ntdll.dll</code> files exist on 64-bit Windows—one 64-bit (in <code>System32</code>) and one 32-bit (in <code>SysWOW64</code>).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell windbg-shell">WinDbg</span><span class="cmd-desc">Disassemble a Native API stub inside ntdll.dll to view its System Service Number (SSN) and syscall instruction.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>u ntdll!NtCreateFile L4</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ntdll!NtCreateFile:
+00007ff9`a12c1a20 4c8bd1          mov     r10,rcx
+00007ff9`a12c1a23 b855000000      mov     eax,55h
+00007ff9`a12c1a28 f604250803fe7f01 test   byte ptr [SharedUserData+0x308],1
+00007ff9`a12c1a30 0f05            syscall</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Clean stub = <code>mov r10, rcx</code> &rarr; <code>mov eax, &lt;SSN&gt;</code> &rarr; <code>syscall</code>. If the very first instruction is a <code>jmp</code> (<code>e9 ...</code>) to another DLL, an EDR has placed a user-mode hook on <code>ntdll.dll</code>!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>NTDLL Unhooking:</strong> Overwriting the hooked <code>.text</code> section of <code>ntdll.dll</code> in memory with a clean copy from disk (or <code>KnownDLLs</code>) to blind user-mode EDR hooks.</li>
+            <li><strong>Direct / Indirect Syscalls:</strong> Instead of calling hooked <code>ntdll.dll</code>, offensive tools embed the <code>mov eax, SSN; syscall</code> stub directly (Direct) or jump straight to the <code>syscall</code> instruction inside <code>ntdll.dll</code> (Indirect) to skip the hook!</li>
+            <li><strong>Heaven's Gate:</strong> A 32-bit WOW64 process jumping directly into 64-bit mode to evade 32-bit monitoring hooks.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li><strong>Kernel Callbacks &amp; ETW-TI:</strong> Modern EDRs don't rely only on user-mode hooks; they use kernel callbacks (<code>PsSetCreateProcessNotifyRoutine</code>) and <strong>ETW Threat Intelligence</strong> inside Ring 0—which direct syscalls CANNOT bypass!</li>
+            <li><strong>Call Stack Inspection:</strong> Checking the kernel return address when a syscall arrives—if the <code>syscall</code> came straight from unbacked heap memory instead of <code>ntdll.dll</code>, flag it immediately!</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Deploy modern EDRs combining kernel telemetry, ETW-TI, and call-stack validation rather than legacy user-mode-only AV.</li>
+            <li>Enable <strong>HVCI (Memory Integrity)</strong> and keep Windows updated.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>ETW-TI (Microsoft-Windows-Threat-Intelligence):</strong> Kernel-level ETW provider logging memory allocations (<code>VirtualAllocEx</code>), thread creation, and process access regardless of user-mode unhooking.</li>
+        <li><strong>Sysmon Event ID 10 / 8 / 25:</strong> Process access, remote thread creation, and process tampering events captured from the kernel driver.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Direct syscalls make malware completely invisible to EDR." <strong>Reality:</strong> Direct syscalls only skip User-Mode hooks inside <code>ntdll.dll</code>. Once the <code>syscall</code> enters the kernel, kernel callbacks, ETW-TI, and call-stack inspection still catch it!</li>
+        <li><strong>Misconception:</strong> "Syscall numbers (SSNs) are always the same across Windows." <strong>Reality:</strong> SSNs change between Windows versions and service packs, which is why dynamic SSN resolution (e.g., Halo's Gate) exists.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Win32 APIs (<code>kernel32.dll</code>) call Native APIs (<code>ntdll.dll</code>), which invoke CPU <code>syscall</code> into <code>ntoskrnl.exe</code> via the SSDT.</li>
+        <li><strong>WOW64</strong> lets 32-bit apps run on 64-bit Windows using <code>SysWOW64</code> and mode switching.</li>
+        <li>EDRs often hook <code>ntdll.dll</code> in User Mode; attackers try unhooking or <strong>Direct/Indirect Syscalls</strong> to evade those hooks.</li>
+        <li>Kernel callbacks, <strong>ETW-TI</strong>, and call-stack analysis catch syscalls inside Ring 0.</li>
+        <li>Use WinDbg (<code>u ntdll!NtCreateFile</code>) to inspect syscall stubs and spot user-mode hooks.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does an EDR hook functions in ntdll.dll instead of kernel32.dll?</summary><p>All higher Win32 DLLs (<code>kernel32.dll</code>, <code>advapi32.dll</code>, <code>user32.dll</code>) ultimately funnel down into <code>ntdll.dll</code> right before the <code>syscall</code>, so hooking <code>ntdll.dll</code> catches callers even if they skip <code>kernel32.dll</code>.</p></details>
+      <details class="qa"><summary>Q2: What is the difference between Direct Syscalls and Indirect Syscalls?</summary><p>Direct syscalls execute the <code>syscall</code> instruction inside the malware's own memory, leaving a suspicious return address outside <code>ntdll.dll</code>. Indirect syscalls set the SSN in <code>eax</code> and jump to a real <code>syscall</code> instruction already inside <code>ntdll.dll</code>.</p></details>
+      <details class="qa"><summary>Q3: Why can't Direct Syscalls bypass kernel-level EDR detections?</summary><p>Because the <code>syscall</code> still enters <code>ntoskrnl.exe</code>, where kernel callbacks and ETW Threat Intelligence providers inspect the operation independently of <code>ntdll.dll</code>.</p></details>
+    </section>
+
+    <section class="ch" id="p3-scm" data-group="Phase 3: Windows Internals" data-title="Services &amp; Service Control Manager">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 3 · Windows Internals</span>
+          <h2>18. Services and the Service Control Manager (services.exe)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>The <strong>Service Control Manager (SCM)</strong> is the master process <code>services.exe</code> (running in Session 0 as <code>SYSTEM</code>) responsible for starting, stopping, pausing, and monitoring all Windows background services and drivers. Every service has a configuration stored in the Registry under <code>HKLM\SYSTEM\CurrentControlSet\Services\&lt;ServiceName&gt;</code>, and each service's own security permissions (SDDL) control who is allowed to start, stop, or reconfigure it.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Airport Air Traffic Control</span>
+        If background programs are airplanes, <strong>services.exe (SCM)</strong> is the Air Traffic Control tower. It keeps a master flight ledger (the Registry), tells planes when to take off at boot (<code>Auto_Start</code>) or wait on standby (<code>Demand_Start</code>), restarts crashed planes automatically (Recovery actions), and checks pilot clearance (Service ACLs) before letting anyone redirect a flight!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Servers and desktops need critical subsystems (DNS, DHCP, Event Log, Defender, Print Spooler, IIS) to start cleanly at boot in dependency order, recover automatically if they crash, and run in non-interactive background accounts without requiring a user to log in.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>To save RAM, Windows doesn't give every tiny service its own separate EXE. Many Microsoft services are compiled as DLLs (<code>ServiceDll</code> inside the <code>Parameters</code> subkey) and loaded into shared host processes called <code>svchost.exe</code> (grouped by <code>svchost.exe -k netsvcs</code>, etc.). When you run <code>sc start MySvc</code>, the client talks over RPC (<code>svcctl</code>) to <code>services.exe</code>, which checks the service's security descriptor, spawns the binary (or tells <code>svchost.exe</code> to load the DLL), and waits for the service to signal <code>SERVICE_RUNNING</code>.</p>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Registry Value</th><th>Meaning</th><th>Key Values</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>ImagePath</code></td><td>Command executed when service starts</td><td>Unquoted paths with spaces = classic LPE vulnerability!</td></tr>
+            <tr><td><code>Type</code></td><td>How the service runs</td><td><code>0x1</code>/<code>0x2</code>=Kernel/FS Driver, <code>0x10</code>=Own Process, <code>0x20</code>=Shared (<code>svchost.exe</code>)</td></tr>
+            <tr><td><code>Start</code></td><td>When SCM launches it</td><td><code>0</code>=Boot, <code>1</code>=System, <code>2</code>=Auto, <code>3</code>=Manual (Demand), <code>4</code>=Disabled</td></tr>
+            <tr><td><code>ObjectName</code></td><td>Account the service runs as</td><td><code>LocalSystem</code>, <code>NT AUTHORITY\LocalService</code>, <code>NetworkService</code>, or Domain Account</td></tr>
+            <tr><td><code>Security</code> (Subkey)</td><td>Binary Security Descriptor (ACL)</td><td>Controls who can <code>SERVICE_CHANGE_CONFIG</code> or <code>SERVICE_START</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">View the SDDL (Security Descriptor) permissions on a service to see who can modify or start it.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>sc sdshow Spooler</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>D:(A;;CCLCSWLOCRRC;;;AU)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;SY)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> In SDDL: <code>AU</code> = Authenticated Users, <code>WD</code> = Everyone, <code>IU</code> = Interactive Users, <code>BA</code> = Built-in Admins, <code>SY</code> = SYSTEM. Dangerous rights for <code>AU</code>/<code>WD</code>/<code>IU</code> include <code>DC</code> (<code>SERVICE_CHANGE_CONFIG</code>), <code>WD</code> (Write DACL), <code>WO</code> (Write Owner), or <code>RP</code> (Start)!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Find any Windows service whose ImagePath contains spaces and is NOT enclosed in quotes.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-CimInstance Win32_Service | Where-Object {$_.PathName -notlike '"*' -and $_.PathName -like '* *' -and $_.PathName -notlike 'C:\Windows\*'} | Select-Object Name, StartMode, StartName, PathName</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name        StartMode StartName   PathName
+----        --------- ---------   --------
+LabCustom   Auto      LocalSystem C:\Program Files\My Lab App\svc.exe</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Unquoted paths outside <code>C:\Windows</code>! If <code>C:\Program.exe</code> or <code>C:\Program Files\My.exe</code> can be written by a standard user, Windows will execute that instead of <code>svc.exe</code>!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Weak Service Permissions:</strong> Using <code>sc config &lt;svc&gt; binPath= "..."</code> if a user has <code>SERVICE_CHANGE_CONFIG</code> rights, or using <code>failure</code> recovery actions if permitted.</li>
+            <li><strong>Lateral Movement (PSExec / SCExec):</strong> Connecting to remote SCM over RPC (port 135/445) as an Admin to create and start a one-off <code>SYSTEM</code> service.</li>
+            <li><strong>Unquoted Paths &amp; Writable Service Binaries:</strong> Replacing or intercepting the executable a privileged service runs.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Alert on Event ID <strong>7045</strong> (System) and <strong>4697</strong> (Security) whenever any new service is created—especially remote SCM calls from non-management IPs.</li>
+            <li>Monitor Event ID <strong>7040</strong> (service start type changed, e.g., Defender disabled) and Sysmon Event <strong>13</strong> on <code>CurrentControlSet\Services\*\ImagePath</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Audit all non-Microsoft services with Sysinternals <code>accesschk.exe -uwcqv "Authenticated Users" *</code> and fix any weak service ACLs.</li>
+            <li>Always quote <code>ImagePath</code> values and run third-party services under least-privilege accounts rather than <code>LocalSystem</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>System Event ID 7045 / Security 4697:</strong> Service installed.</li>
+        <li><strong>System Event ID 7036 / 7040:</strong> Service state changed (started/stopped) / start type modified.</li>
+        <li><strong>System Event ID 7031 / 7034:</strong> Service crashed unexpectedly (useful for spotting failed exploitation or tampering).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Only Administrators can start or stop services." <strong>Reality:</strong> Many third-party software installers accidentally grant <code>Authenticated Users</code> or <code>Users</code> permission to reconfigure or restart their service.</li>
+        <li><strong>Misconception:</strong> "Every <code>svchost.exe</code> runs the exact same privilege." <strong>Reality:</strong> Different <code>svchost.exe</code> groups run under <code>SYSTEM</code>, <code>LocalService</code>, or <code>NetworkService</code> with completely different tokens.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><code>services.exe</code> (SCM) manages all background services and drivers in Session 0.</li>
+        <li>Service definitions live in <code>HKLM\SYSTEM\CurrentControlSet\Services</code>.</li>
+        <li><code>svchost.exe</code> hosts DLL-based services to save system memory.</li>
+        <li>Weak service ACLs (<code>DC</code>/<code>WD</code>/<code>WO</code> in <code>sc sdshow</code>), writable binaries, and unquoted paths are top LPE vectors.</li>
+        <li>Track service creation and tampering via Event IDs <strong>7045, 4697, 7040</strong>, and Sysmon <strong>13</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: In sc sdshow output, you see (A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;AU). Why is this critical?</summary><p><code>AU</code> is <code>Authenticated Users</code> (every logged-in user), and <code>DC</code>/<code>WD</code>/<code>WO</code>/<code>RP</code> grant <code>SERVICE_CHANGE_CONFIG</code>, <code>WRITE_DAC</code>, <code>WRITE_OWNER</code>, and <code>SERVICE_START</code>—allowing any standard user to hijack the service binary path and execute commands as the service's account!</p></details>
+      <details class="qa"><summary>Q2: Why do dozens of svchost.exe processes appear in Task Manager, and how do you inspect what each one runs?</summary><p>Windows splits DLL-based services into separate <code>svchost.exe</code> containers for isolation and memory efficiency. Run <code>tasklist /svc</code> to map each <code>svchost.exe</code> PID to its hosted services.</p></details>
+      <details class="qa"><summary>Q3: Which Event IDs fire when PSExec creates a remote service on a target machine?</summary><p>System Event ID <strong>7045</strong> and Security Event ID <strong>4697</strong> on the target host.</p></details>
+    </section>
+
+    <section class="ch" id="p3-ipc" data-group="Phase 3: Windows Internals" data-title="IPC: Named Pipes, RPC, COM/DCOM &amp; ALPC">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 3 · Windows Internals</span>
+          <h2>19. Inter-Process Communication (IPC): Named Pipes, RPC, COM/DCOM &amp; ALPC</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Because every Windows process lives in isolated virtual memory, programs need secure ways to talk to each other. Windows provides four core <strong>IPC (Inter-Process Communication)</strong> mechanisms: <strong>Named Pipes</strong> (two-way data channels accessed like files, locally or over SMB), <strong>RPC (Remote Procedure Call)</strong> (calling functions in another process or across the network), <strong>COM/DCOM</strong> (reusable software objects invoked locally or remotely), and <strong>ALPC (Asynchronous Local Procedure Call)</strong> (ultra-fast kernel-level messaging on the local machine).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Four Ways Offices Talk</span>
+        <strong>ALPC</strong> is the high-speed pneumatic tube inside one building—only local staff can use it, and it's blazing fast. <strong>Named Pipes</strong> are dedicated intercom tubes (<code>\\.\pipe\spoolss</code>) you can reach inside the building OR over the phone line (SMB port 445). <strong>RPC</strong> is calling another department's receptionist (Endpoint Mapper port 135) and asking them to run a task and tell you the result. <strong>COM/DCOM</strong> is ordering a pre-built robot helper by its catalog ID (<code>CLSID</code>) to do work inside your process or on a remote server.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Apps need to ask privileged services (like Print Spooler, LSASS, or Windows Update) to do work on their behalf without handing admin rights to the user app. Distributed enterprise tools also need standard ways to invoke actions across a network.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>IPC Mechanism</th><th>Scope</th><th>Transport / Path</th><th>Key Security Concept</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>ALPC</strong></td><td>Local machine only</td><td>Kernel <code>\RPC Control\...</code> ports</td><td>Powers <code>winlogon</code>&harr;<code>lsass</code>, <code>csrss</code>, local RPC. Fast, passes tokens/handles safely.</td></tr>
+            <tr><td><strong>Named Pipes</strong></td><td>Local &amp; Network (SMB)</td><td><code>\\.\pipe\&lt;name&gt;</code> or <code>\\server\pipe\&lt;name&gt;</code></td><td>Supports <code>ImpersonateNamedPipeClient()</code>! If a <code>SYSTEM</code> service connects to an attacker's pipe, the pipe owner can impersonate <code>SYSTEM</code> (with <code>SeImpersonatePrivilege</code>).</td></tr>
+            <tr><td><strong>RPC (MS-RPC)</strong></td><td>Local (ALPC) &amp; Network</td><td>TCP 135 (Endpoint Mapper) &rarr; dynamic high ports (49152+), or SMB named pipes (<code>\pipe\samr</code>, <code>\pipe\lsarpc</code>, <code>\pipe\svcctl</code>)</td><td>Powers AD replication (<code>DRSUAPI</code>/DCSync!), remote SCM, Task Scheduler, and Printer Spooler coercion!</td></tr>
+            <tr><td><strong>COM / DCOM</strong></td><td>Local (COM) &amp; Network (DCOM)</td><td>Registry <code>HKCR\CLSID\{GUID}</code>; network via RPC TCP 135</td><td><code>InprocServer32</code> loads a DLL into the caller; <code>LocalServer32</code> starts an EXE (sometimes as <code>SYSTEM</code>!).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">List all currently active Named Pipes on the local Windows system.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>[System.IO.Directory]::GetFiles("\\.\pipe\") | Sort-Object | Select-Object -First 15</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>\\.\pipe\atsvc
+\\.\pipe\InitShutdown
+\\.\pipe\lsass
+\\.\pipe\netlogon
+\\.\pipe\spoolss
+\\.\pipe\winreg</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Standard Windows pipes (<code>lsass</code>, <code>spoolss</code>, <code>atsvc</code>) plus custom application pipes or suspicious default C2 framework pipes (like default Cobalt Strike / PsExec pipes).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Inspect a COM CLSID (for example, MMC20.Application used in lateral movement) in the Registry.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ItemProperty "HKLM:\SOFTWARE\Classes\CLSID\{49B2791A-B1AE-4C90-9B8E-E860BA07F889}\LocalServer32" -ErrorAction SilentlyContinue</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Default) : C:\Windows\system32\mmc.exe -Embedding</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> COM objects map a GUID to an EXE (<code>LocalServer32</code>) or DLL (<code>InprocServer32</code>). If <code>HKCU\Software\Classes\CLSID\...</code> overrides an <code>HKLM</code> COM DLL, attackers gain <strong>COM Hijacking</strong> persistence!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Named Pipe Impersonation (Potato Attacks):</strong> A service account with <code>SeImpersonatePrivilege</code> creates a rogue pipe and tricks a <code>SYSTEM</code> process (via RPC like Print Spooler / PetitPotam) into connecting to it, stealing a <code>SYSTEM</code> token.</li>
+            <li><strong>C2 over SMB Named Pipes:</strong> Beacon payloads talking peer-to-peer over SMB named pipes to hide internal lateral traffic inside normal port 445 traffic.</li>
+            <li><strong>DCOM Lateral Movement &amp; COM Hijacking:</strong> Invoking <code>MMC20.Application</code> or <code>ShellWindows</code> remotely as Admin, or hijacking <code>HKCU\Software\Classes\CLSID</code> for persistence.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Enable Sysmon Event IDs <strong>17</strong> (Pipe Created) and <strong>18</strong> (Pipe Connected) to catch C2 named pipes and Potato privilege escalation pipes.</li>
+            <li>Monitor Event ID <strong>5145</strong> on SMB shares for remote access to sensitive named pipes (<code>\pipe\svcctl</code>, <code>\pipe\atsvc</code>, <code>\pipe\lsarpc</code>).</li>
+            <li>Monitor Registry changes under <code>HKCU\Software\Classes\CLSID</code> (Sysmon <strong>12/13</strong>) for COM Hijacking.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Disable unnecessary RPC services on servers/workstations where not needed (e.g., Print Spooler on Domain Controllers!).</li>
+            <li>Enable <strong>RPC Packet Privacy / Encryption</strong> (now default in modern Windows DCOM hardening) and block port 135/445 laterally between workstations via Windows Firewall.</li>
+            <li>Restrict Named Pipe permissions and minimize accounts holding <code>SeImpersonatePrivilege</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 17 &amp; 18:</strong> PipeEvent (Pipe Created / Pipe Connected).</li>
+        <li><strong>Security Event ID 5145:</strong> Detailed file share check—records remote connections to <code>IPC$</code> pipes like <code>spoolss</code> or <code>svcctl</code>.</li>
+        <li><strong>Security Event ID 4688 / Sysmon 1:</strong> Parent processes like <code>svchost.exe -k DcomLaunch</code> or <code>mmc.exe -Embedding</code> spawning shells indicate DCOM lateral movement!</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Named pipes are only local." <strong>Reality:</strong> Any named pipe can be exposed remotely over SMB port 445 via <code>\\TargetIP\pipe\PipeName</code> (inside <code>IPC$</code>) unless restricted by pipe ACLs or firewall rules.</li>
+        <li><strong>Misconception:</strong> "Only <code>HKLM</code> stores COM objects." <strong>Reality:</strong> Windows checks <code>HKCU\Software\Classes\CLSID</code> BEFORE <code>HKLM\SOFTWARE\Classes\CLSID</code>, letting standard users hijack COM classes for their user session without Admin rights!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>ALPC</strong> handles fast local-only kernel messaging; <strong>Named Pipes</strong> support local &amp; SMB communication plus client impersonation.</li>
+        <li><strong>RPC</strong> exposes remote functions over TCP 135 + dynamic ports or SMB named pipes (powering PSExec, Scheduled Tasks, and DCSync).</li>
+        <li><strong>COM/DCOM</strong> loads reusable DLL/EXE objects via CLSIDs; <code>HKCU</code> overrides <code>HKLM</code> (COM Hijacking).</li>
+        <li>Watch <code>Sysmon 17/18</code> for suspicious pipes and <code>mmc.exe -Embedding</code> / <code>DcomLaunch</code> spawning shells.</li>
+        <li>Disable Print Spooler on DCs and block workstation-to-workstation RPC/SMB via host firewall.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why is Print Spooler (spoolsv.exe) disabled as a top hardening rule on Domain Controllers?</summary><p>Its RPC interface allows authenticated users to trigger forced authentication (Printer Bug / SpoolSample), coercing the Domain Controller's computer account into authenticating to an attacker-controlled server for relay or coercion attacks.</p></details>
+      <details class="qa"><summary>Q2: How does HKCU COM Hijacking achieve persistence without Administrator rights?</summary><p>Because Windows checks <code>HKCU\Software\Classes\CLSID</code> before <code>HKLM</code>, a standard user can register a malicious DLL under an existing legitimate CLSID in <code>HKCU</code> so explorer or another user app loads it automatically.</p></details>
+      <details class="qa"><summary>Q3: Which two Sysmon Event IDs track Named Pipe creation and connections?</summary><p>Sysmon Event ID <strong>17</strong> (Pipe Created) and Event ID <strong>18</strong> (Pipe Connected).</p></details>
+    </section>
+
+    <section class="ch" id="p3-sessions-winstation" data-group="Phase 3: Windows Internals" data-title="Sessions, Session 0 Isolation &amp; Window Stations">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 3 · Windows Internals</span>
+          <h2>20. Sessions, Session 0 Isolation &amp; Window Stations</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows separates users and background services into isolated workspaces called <strong>Sessions</strong>. Every Windows machine creates <strong>Session 0</strong> strictly for background OS processes and Windows Services (no human desktop allowed—called <strong>Session 0 Isolation</strong>), and creates <strong>Session 1, Session 2, ...</strong> for logged-in humans (local console or RDP). Inside each session, Windows organizes GUI objects inside a <strong>Window Station</strong> (like <code>WinSta0</code>) containing separate <strong>Desktops</strong> (<code>Default</code>, <code>Winlogon</code>, and <code>Disconnect</code>).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: An Office Building's Floors and Rooms</span>
+        <strong>Session 0</strong> is the locked basement machinery floor—no visitors or screens allowed, only 24/7 maintenance staff (services). <strong>Session 1</strong> and <strong>Session 2</strong> are private upper floors—one per logged-in employee (console user or RDP user). On your floor, your <strong>Window Station</strong> (<code>WinSta0</code>) is your office suite, which holds separate rooms (<strong>Desktops</strong>): your work desk (<code>Default</code> desktop) and the armored badge-check booth (<code>Winlogon</code> Secure Desktop). People in one room cannot peek over the wall into the armored booth!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Before Windows Vista, services ran inside Session 0 alongside the first logged-in user! That allowed low-privileged malware to send fake mouse clicks or Windows messages (<code>WM_TIMER</code> / <code>SetWindowsHookEx</code>) to a <code>SYSTEM</code> service's invisible dialog box and hijack <code>SYSTEM</code>—known as the famous <strong>Shatter Attack</strong>. Microsoft introduced <strong>Session 0 Isolation</strong> and <strong>UIPI (User Interface Privilege Isolation)</strong> to kill Shatter attacks completely.</p>
+
+      <h3>3. How it works in the background</h3>
+      <pre class="ascii">+------------------------------------------------------------------------+
+| SESSION 0 (Non-Interactive Services Only — NO Human Keyboard/Display)  |
+|   csrss.exe, wininit.exe, services.exe, lsass.exe, svchost.exe         |
+|   Window Station: Service-0x0-3e7$ (non-interactive)                   |
++------------------------------------------------------------------------+
+          ||  (Strict Boundary: Session 1 apps CANNOT send GUI messages here!)
++------------------------------------------------------------------------+
+| SESSION 1 (Interactive Local Console User)                             |
+|   csrss.exe, winlogon.exe, explorer.exe, notepad.exe                   |
+|   Window Station: WinSta0 (Has Clipboard, Keyboard, Mouse, Display)    |
+|     |-- Desktop: Default    (Normal user apps)                         |
+|     |-- Desktop: Winlogon   (Ctrl+Alt+Del &amp; UAC Secure Desktop!)       |
++------------------------------------------------------------------------+
+| SESSION 2 (Another User Logged In via RDP)                             |
+|   Own csrss.exe, winlogon.exe, explorer.exe, own WinSta0               |
++------------------------------------------------------------------------+</pre>
+      <p>Notice how <strong>Clipboard</strong> and <strong>Desktops</strong> work: only <code>WinSta0</code> is interactive and shares a clipboard. Even inside <code>WinSta0\Default</code>, <strong>UIPI (User Interface Privilege Isolation)</strong> blocks a Medium-integrity user app from sending Windows GUI messages or keystrokes to an Elevated High-integrity window (like an Admin CMD prompt).</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">List all active Windows logon sessions (Console, RDP, Services).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>query session</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre> SESSIONNAME       USERNAME                 ID  STATE   TYPE        DEVICE
+ services                                    0  Disc
+&gt;console           analyst                   1  Active
+ rdp-tcp#0         admin_bob                 2  Active</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Session <code>0</code> is always <code>services</code>. Any extra active or disconnected (<code>Disc</code>) RDP sessions (<code>ID 2+</code>) show other users currently logged in (and potentially holding live tokens or LSASS credentials in memory!).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Group running processes by SessionId to confirm Session 0 isolation.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-Process | Group-Object SessionId | Select-Object Name, Count</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name Count
+---- -----
+0       68
+1       84</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Session <code>0</code> holds OS services; Session <code>1+</code> holds interactive user desktop apps.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Session Hijacking (as SYSTEM):</strong> If an attacker already has <code>SYSTEM</code> on a terminal server with another admin's disconnected RDP session (<code>query session</code>), running <code>tscon &lt;ID&gt;</code> lets them switch straight into that admin's live desktop without knowing their password!</li>
+            <li><strong>Hidden Desktops (hVNC):</strong> Creating a secret secondary Desktop inside <code>WinSta0</code> to run hidden browser/banking sessions invisibly behind the user's back.</li>
+            <li><strong>Cross-Session GUI / Token Abuse:</strong> Enumerating tokens across sessions when holding <code>SeDebugPrivilege</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor execution of <code>tscon.exe</code> and Event ID <strong>4778 / 4779</strong> (Session Reconnected / Disconnected) for unexpected hijacking.</li>
+            <li>Watch for hidden desktops created via <code>CreateDesktop</code> APIs or rogue processes running inside Session 0 that normally belong on a user desktop (e.g., <code>chrome.exe</code> in Session 0).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Configure GPO idle/disconnected RDP session timeouts so admins aren't left logged in for days on shared servers.</li>
+            <li>Keep UAC enabled with <strong>Switch to the secure desktop when prompting for elevation</strong> (default) so malware on the <code>Default</code> desktop cannot click "Yes" on UAC prompts.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event IDs 4778 / 4779:</strong> A session was reconnected to / disconnected from a Window Station.</li>
+        <li><strong>TerminalServices-LocalSessionManager/Operational:</strong> Event IDs <code>21</code> (logon), <code>23</code> (logoff), <code>24</code> (disconnect), <code>25</code> (reconnect).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Closing the RDP window (`X`) logs the admin out and clears their credentials." <strong>Reality:</strong> Clicking `X` only <strong>Disconnects</strong> the session—all programs stay running and the admin's tokens remain alive in LSASS memory until full sign-out!</li>
+        <li><strong>Misconception:</strong> "A service running as SYSTEM can pop up a visible window on a user's desktop." <strong>Reality:</strong> Because of Session 0 Isolation, any GUI window launched by a service is trapped invisibly inside Session 0 unless explicitly spawned into the user's Session ID via <code>CreateProcessAsUser</code>.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>Session 0</strong> is reserved exclusively for services and core OS daemons (<strong>Session 0 Isolation</strong>).</li>
+        <li>Interactive console and RDP users get <strong>Session 1, 2, ...</strong> with their own Window Station (<code>WinSta0</code>).</li>
+        <li>Inside <code>WinSta0</code>, the <strong>Winlogon Secure Desktop</strong> isolates login and UAC prompts from normal apps.</li>
+        <li><strong>UIPI</strong> stops lower-integrity apps from injecting GUI messages into elevated Admin windows.</li>
+        <li>Always sign out of RDP rather than disconnecting, and monitor <code>tscon.exe</code> and Events <strong>4778/4779</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why did Microsoft introduce Session 0 Isolation in Windows Vista?</summary><p>To prevent "Shatter attacks," where low-privileged user apps sent malicious Windows GUI messages to elevated services running in the same interactive session.</p></details>
+      <details class="qa"><summary>Q2: You run "query session" on a server and see an Administrator's RDP session in state "Disc" (Disconnected). Why does this matter for security?</summary><p>A disconnected RDP session keeps the admin's processes and credentials/tokens alive in memory—and an attacker who reaches <code>SYSTEM</code> can hijack that live session with <code>tscon</code> without a password.</p></details>
+      <details class="qa"><summary>Q3: Why does the screen dim when a UAC prompt appears?</summary><p>Windows temporarily switches from the <code>Default</code> desktop to the isolated <code>Winlogon</code> Secure Desktop so standard user malware cannot draw over or automate clicks on the UAC dialog.</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>
