@@ -82,6 +82,11 @@ Every chapter follows a consistent 9-part learning template:
 ### Phase 8: Detection & Defense
 37. [Sysmon, Auditing Policies, PowerShell Logging, Sigma Rules, EDR & Attack Hunting Playbook](windows-security-notes.html#p8-detection-hunting)
 38. [Windows Client & Server Hardening Checklist](windows-security-notes.html#p8-hardening)
+
+### Phase 9: Advanced
+39. [Reverse Engineering Basics & WinDbg Fundamentals](windows-security-notes.html#p9-re-windbg)
+40. [Exploit Mitigations (DEP, ASLR, CFG, CET, Stack Cookies & SEHOP)](windows-security-notes.html#p9-exploit-mitigations)
+41. [Windows Kernel & Driver Basics (ntoskrnl, IRPs, IOCTLs, Callbacks, DSE & BYOVD)](windows-security-notes.html#p9-kernel-drivers)
 <!-- TOC_END -->
 
 ---
