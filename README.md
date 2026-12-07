@@ -54,6 +54,15 @@ Every chapter follows a consistent 9-part learning template:
 18. [Services and the Service Control Manager (services.exe)](windows-security-notes.html#p3-scm)
 19. [Inter-Process Communication (IPC): Named Pipes, RPC, COM/DCOM & ALPC](windows-security-notes.html#p3-ipc)
 20. [Sessions, Session 0 Isolation & Window Stations](windows-security-notes.html#p3-sessions-winstation)
+
+### Phase 4: Windows Security Architecture
+21. [Access Control Model (Tokens, Security Descriptors, DACL, SACL, Integrity & UAC)](windows-security-notes.html#p4-access-control)
+22. [Windows Privileges & whoami /priv Deep Dive](windows-security-notes.html#p4-privileges)
+23. [Authentication: LSASS, SAM, LSA Secrets, Cached Creds, DPAPI & Credential Manager](windows-security-notes.html#p4-auth-creds)
+24. [Windows Defender Firewall Deep Dive (WFP, Profiles, Rule Order, Commands & Hardening)](windows-security-notes.html#p4-firewall)
+25. [Microsoft Defender Antivirus Deep Dive (Engines, ASR, Tamper Protection, Commands & Detection)](windows-security-notes.html#p4-defender)
+26. [Platform Defenses: AMSI, ETW, AppLocker, WDAC, VBS/HVCI, Credential Guard, PPL, BitLocker, Secure Boot & TPM](windows-security-notes.html#p4-protections)
+27. [SMB Signing, LDAP Signing & Channel Binding (CBT)](windows-security-notes.html#p4-signing-cbt)
 <!-- TOC_END -->
 
 ---

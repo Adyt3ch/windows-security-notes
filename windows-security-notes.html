@@ -3280,6 +3280,923 @@ LabCustom   Auto      LocalSystem C:\Program Files\My Lab App\svc.exe</pre></div
       <details class="qa"><summary>Q3: Why does the screen dim when a UAC prompt appears?</summary><p>Windows temporarily switches from the <code>Default</code> desktop to the isolated <code>Winlogon</code> Secure Desktop so standard user malware cannot draw over or automate clicks on the UAC dialog.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 4: WINDOWS SECURITY ARCHITECTURE
+         ============================================================ -->
+
+    <section class="ch" id="p4-access-control" data-group="Phase 4: Security Architecture" data-title="Access Control Model (Tokens, SD, DACL, SACL, Integrity &amp; UAC)">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>21. Access Control Model (Tokens, Security Descriptors, DACL, SACL, Integrity &amp; UAC)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>The Windows <strong>Access Control Model</strong> is the permission engine that decides who can open, read, modify, or delete any Windows resource (files, registry keys, services, processes). Every running process carries an <strong>Access Token</strong> (its security ID card), and every securable object carries a <strong>Security Descriptor</strong> containing a <strong>DACL</strong> (who is allowed/denied), a <strong>SACL</strong> (what to audit), and an <strong>Integrity Level</strong> (trust tier like Low, Medium, High, or System). <strong>UAC (User Account Control)</strong> splits an Administrator's token in two so daily apps run safely at Medium integrity until you approve elevation.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: ID Card vs. Door Lock</span>
+        An <strong>Access Token</strong> is your company ID card: it lists your employee ID (User SID), your departments (Group SIDs), special keys you hold (Privileges), and your clearance badge (Integrity Level). Every door (file or service) has a <strong>Security Descriptor</strong> with a clipboard called a <strong>DACL</strong> listing individual rules called <strong>ACEs</strong> ("Deny Bob", "Allow HR Read") and a camera clipboard called a <strong>SACL</strong> ("Log whenever anyone tries to open this door"). When you swipe your card, the guard checks your Integrity Level FIRST, then reads the DACL top-to-bottom!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Even if a user belongs to the <code>Administrators</code> group, running their web browser with full Admin rights means one malicious PDF could install a rootkit silently. UAC and Integrity Levels contain everyday apps, while Security Descriptors give granular allow/deny/audit control over every object.</p>
+
+      <h3>3. How it works in the background</h3>
+      <pre class="ascii">PROCESS ACCESS TOKEN                       OBJECT SECURITY DESCRIPTOR (File/Service/Key)
++------------------------------+           +-------------------------------------------+
+| User SID (S-1-5-21-...-1001) |           | Owner SID &amp; Primary Group SID             |
+| Group SIDs (Users, Admins)   |   Check   | SACL (Audit ACEs -&gt; writes Event 4663)    |
+| Privileges (SeShutdown, etc.)| --------&gt; | DACL (List of ACEs evaluated TOP to BOTTOM|
+| Integrity Level (Medium/High)|           |   1. Explicit DENY ACEs (stops if matched)|
++------------------------------+           |   2. Explicit ALLOW ACEs (accumulates)    |
+                                           |   3. Inherited DENY -&gt; Inherited ALLOW)   |
+                                           +-------------------------------------------+</pre>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>Step 1: Mandatory Integrity Check (MIC) First!</strong><span>Before reading the DACL, Windows checks Integrity Levels: <strong>Untrusted</strong> &rarr; <strong>Low</strong> (browser sandboxes) &rarr; <strong>Medium</strong> (standard users &amp; non-elevated admins) &rarr; <strong>High</strong> (elevated Admin) &rarr; <strong>System</strong> (<code>SYSTEM</code>). A lower-integrity process CANNOT write to or inject into a higher-integrity object (even if the DACL allows it!).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>Step 2: DACL Evaluation (Order Matters!)</strong><span>Windows scans ACEs top-to-bottom. An explicit <strong>Deny ACE</strong> immediately stops and blocks access. Otherwise, Allow ACEs accumulate requested rights (Read, Write, Execute). If there is NO DACL (<code>NULL DACL</code>), Everyone has Full Control! If the DACL is empty (zero ACEs), NO ONE gets access (except the Owner who can change permissions).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>Step 3: UAC Split Token</strong><span>When an Admin logs in, LSASS creates TWO linked tokens: a <strong>Filtered Token</strong> (Medium Integrity, <code>Administrators</code> marked <code>Deny-Only</code>, admin privileges stripped) used for <code>explorer.exe</code>, and a full <strong>Elevated Token</strong> (High Integrity) held aside until you click "Yes" on a UAC prompt.</span></div></div>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check your current process Integrity Level (Look for Mandatory Label at the bottom).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>whoami /groups | findstr "Mandatory"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Mandatory Label\Medium Mandatory Level       Label            S-1-16-8192</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>S-1-16-8192</code> = <strong>Medium</strong> (non-elevated), <code>S-1-16-12288</code> = <strong>High</strong> (elevated Admin), <code>S-1-16-16384</code> = <strong>System</strong>. If you are in Administrators but see Medium, UAC is filtering your shell!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Inspect the Owner and DACL (Access Control Entries) of a file or folder.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>(Get-Acl C:\Windows\System32\drivers\etc\hosts).Access | Format-Table IdentityReference, AccessControlType, FileSystemRights</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>IdentityReference      AccessControlType FileSystemRights
+-----------------      ----------------- ----------------
+NT AUTHORITY\SYSTEM                Allow FullControl
+BUILTIN\Administrators             Allow FullControl
+BUILTIN\Users                      Allow ReadAndExecute, Synchronize</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Look for <code>Deny</code> rules overriding <code>Allow</code>, or <code>Allow</code> rules giving <code>Write</code>/<code>FullControl</code> to <code>Users</code> or <code>Everyone</code>.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>UAC Bypass (in lab/post-ex):</strong> When already an Admin in a Medium shell, abusing Windows auto-elevating binaries (like <code>fodhelper.exe</code> or <code>eventvwr.exe</code>) that read <code>HKCU</code> registry keys to spawn a High-integrity shell without a UAC prompt! (Note: Microsoft does NOT treat UAC as a strict security boundary.)</li>
+            <li><strong>Token Theft / Impersonation:</strong> Duplicating an existing High/SYSTEM primary token using <code>SeImpersonatePrivilege</code> or <code>SeDebugPrivilege</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Sysmon Event ID <strong>13</strong> on <code>HKCU\Software\Classes\ms-settings\shell\open\command</code> (classic <code>fodhelper</code> UAC bypass indicator).</li>
+            <li>Watch for <code>fodhelper.exe</code>, <code>computerdefaults.exe</code>, or <code>sdclt.exe</code> spawning <code>cmd.exe</code> or <code>powershell.exe</code> (Event ID <strong>4688</strong> / Sysmon <strong>1</strong>).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li><strong>Don't give daily users local Admin at all!</strong> UAC is only a convenience prompt—standard users cannot bypass UAC without knowing an Admin password.</li>
+            <li>Set UAC to <strong>Always Notify</strong> for admin accounts (stops silent auto-elevation by <code>fodhelper</code>!).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4624 / 4672:</strong> Shows Linked Logon IDs when UAC creates split tokens.</li>
+        <li><strong>Security Event ID 4688:</strong> Includes <code>Token Elevation Type</code> (Type <code>1</code> = Full/No UAC, Type <code>2</code> = Elevated, Type <code>3</code> = Limited/Filtered).</li>
+        <li><strong>Security Event ID 4663 / 4670:</strong> Object access (SACL) and Permissions changed on an object.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "UAC stops an Administrator's malware." <strong>Reality:</strong> Microsoft calls UAC a convenience boundary, not a security boundary. If a user is in the <code>Administrators</code> group, Medium-integrity malware can often auto-elevate via UAC bypasses unless UAC is set to "Always Notify"—the real fix is using a non-admin Standard User account!</li>
+        <li><strong>Misconception:</strong> "An empty DACL lets everyone in." <strong>Reality:</strong> A <strong>NULL DACL</strong> (no DACL at all) lets Everyone in; an <strong>Empty DACL</strong> (0 ACEs) denies everyone except the Owner!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Processes hold <strong>Access Tokens</strong> (SIDs, Groups, Privileges, Integrity Level); Objects hold <strong>Security Descriptors</strong> (Owner, DACL, SACL).</li>
+        <li>Windows checks <strong>Mandatory Integrity Level</strong> first, then evaluates <strong>DACL ACEs</strong> top-to-bottom (Deny before Allow).</li>
+        <li><strong>UAC</strong> splits Admin tokens into Medium (Filtered) and High (Elevated) halves.</li>
+        <li>Check your Integrity Level with <code>whoami /groups | findstr Mandatory</code>.</li>
+        <li>Always separate daily user accounts from Admin accounts; set UAC to <strong>Always Notify</strong> for admins.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: A file's DACL explicitly gives Bob Full Control, AND another ACE explicitly Denies Bob Write access. Can Bob write to the file?</summary><p>No. Explicit <code>Deny</code> ACEs are evaluated before <code>Allow</code> ACEs and immediately block the denied right.</p></details>
+      <details class="qa"><summary>Q2: Why does Microsoft say UAC is NOT a strict security boundary when a user is already an Administrator?</summary><p>Because by default many signed Windows binaries auto-elevate silently from Medium to High integrity without prompting, allowing Medium-integrity processes belonging to an Admin user to bypass UAC (unless set to Always Notify—and true separation requires a non-admin account).</p></details>
+      <details class="qa"><summary>Q3: What is the difference between a DACL and a SACL?</summary><p>A <strong>DACL</strong> (Discretionary ACL) controls who is allowed or denied access; a <strong>SACL</strong> (System ACL) controls which access attempts are audited into the Security event log (Event ID 4663).</p></details>
+    </section>
+
+    <section class="ch" id="p4-privileges" data-group="Phase 4: Security Architecture" data-title="Windows Privileges &amp; whoami /priv Deep Dive">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>22. Windows Privileges &amp; <code>whoami /priv</code> Deep Dive</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>While file permissions (DACLs) say what you can do to a <em>specific file</em>, <strong>Windows Privileges</strong> (User Rights) are system-wide superpowers stored inside your Access Token that let you perform special OS actions across the whole machine—like debugging any process, backing up any file ignoring permissions, impersonating other users' tokens, or loading kernel drivers. Running <code>whoami /priv</code> shows every privilege inside your current token and whether it is currently <code>Enabled</code> or <code>Disabled</code> (sleeping until turned on).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Master Override Keys</span>
+        Normal file permissions are locks on individual office doors. A <strong>Privilege</strong> is a master skeleton key: <code>SeBackupPrivilege</code> lets a janitor unlock ANY filing cabinet in the building to make a backup copy, ignoring individual door locks! Notice that even if a privilege says <code>Disabled</code> in <code>whoami /priv</code>, you still <em>own</em> the key in your pocket—any program you run can simply switch it <code>Enabled</code>!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Backup software needs to read every user's locked files without changing file permissions; debuggers need to inspect crashing processes; service accounts need to act on behalf of clients connecting over named pipes. Privileges grant exact OS powers cleanly.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>User Rights are assigned via Local Security Policy (<code>secpol.msc</code> &rarr; User Rights Assignment) or Domain GPOs to users or groups (like Administrators, Backup Operators, or Service Accounts). When LSASS creates your token at logon, those privileges are placed in your token. Most dangerous privileges default to <code>Disabled</code> in the token as a safety measure; a process calls the Win32 API <code>AdjustTokenPrivileges()</code> to flip a sleeping privilege to <code>Enabled</code> right before using it.</p>
+
+      <h4>Complete Table of High-Risk Windows Privileges (<code>whoami /priv</code>)</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Privilege Name</th><th>What It Allows (Plain English)</th><th>How Attackers Abuse It (Lab / VAPT)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>SeDebugPrivilege</code></td><td>Debug and read/write memory of ANY process (ignoring ACLs)</td><td>Open <code>lsass.exe</code> to dump credentials, or inject code into a <code>SYSTEM</code> process to become <code>SYSTEM</code> immediately.</td></tr>
+            <tr><td><code>SeImpersonatePrivilege</code></td><td>Impersonate a client's security token after authenticating</td><td>Classic service-account-to-<code>SYSTEM</code> escalation (JuicyPotato, PrintSpoofer, GodPotato) by coercing a <code>SYSTEM</code> connection!</td></tr>
+            <tr><td><code>SeAssignPrimaryTokenPrivilege</code></td><td>Replace a child process's primary token</td><td>Used alongside or just like <code>SeImpersonatePrivilege</code> (<code>CreateProcessAsUser</code> / <code>CreateProcessWithTokenW</code>) to spawn a <code>SYSTEM</code> shell.</td></tr>
+            <tr><td><code>SeBackupPrivilege</code></td><td>Read ANY file or registry hive on the system, bypassing DACLs</td><td>Copy <code>SAM</code>/<code>SYSTEM</code>/<code>SECURITY</code> hives (via <code>reg save</code> or Shadow Copy) or read <code>NTDS.dit</code> on a DC!</td></tr>
+            <tr><td><code>SeRestorePrivilege</code></td><td>Write or overwrite ANY file or registry key, bypassing DACLs</td><td>Replace a Windows service binary or DLL, or modify <code>Run</code>/service registry keys to get <code>SYSTEM</code>.</td></tr>
+            <tr><td><code>SeTakeOwnershipPrivilege</code></td><td>Take ownership of ANY file, folder, or registry key</td><td>Take ownership of a service binary or <code>utilman.exe</code>, grant yourself Full Control with <code>icacls</code>, and overwrite it!</td></tr>
+            <tr><td><code>SeLoadDriverPrivilege</code></td><td>Load and unload kernel-mode device drivers (<code>.sys</code>)</td><td>Load a known vulnerable signed driver (<strong>BYOVD</strong>) to gain Ring 0 kernel execution and kill EDR or elevate to <code>SYSTEM</code>.</td></tr>
+            <tr><td><code>SeCreateTokenPrivilege</code></td><td>Forge a brand-new Access Token from scratch</td><td>Create an arbitrary <code>SYSTEM</code>/Admin token directly via <code>NtCreateToken</code> (rarely assigned; instant game-over).</td></tr>
+            <tr><td><code>SeTcbPrivilege</code></td><td>Act as part of the operating system (highest possible right)</td><td>Call <code>LsaLogonUser</code> and forge/impersonate any account without passwords.</td></tr>
+            <tr><td><code>SeManageVolumePrivilege</code></td><td>Perform volume/disk maintenance tasks</td><td>Allows opening raw disk handles (<code>\\.\C:</code>), which can be abused to read locked SAM/SYSTEM files or escalate to <code>SYSTEM</code>.</td></tr>
+            <tr><td><code>SeShutdownPrivilege</code></td><td>Shut down or reboot the computer</td><td>Combined with persistence or file-replacement tricks that wait for a reboot.</td></tr>
+            <tr><td><code>SeChangeNotifyPrivilege</code></td><td>Bypass traverse checking across folders</td><td>Harmless default privilege held by almost everyone; NOT an escalation path.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Full current-user security dump: username, SID, groups, and all privileges in one shot.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>whoami /all</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>PRIVILEGES INFORMATION
+----------------------
+Privilege Name                Description                          State
+============================= ==================================== ========
+SeShutdownPrivilege           Shut down the system                 Disabled
+SeChangeNotifyPrivilege       Bypass traverse checking             Enabled
+SeImpersonatePrivilege        Impersonate a client after auth      Enabled</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> The very first command in any Windows post-exploitation or VAPT check! Look for <code>SeImpersonate</code>, <code>SeAssignPrimaryToken</code>, <code>SeBackup</code>, <code>SeRestore</code>, <code>SeTakeOwnership</code>, <code>SeDebug</code>, <code>SeLoadDriver</code>, or <code>SeManageVolume</code>—even if their State says <code>Disabled</code>!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check user details, local groups, file permissions, and Sysinternals AccessChk on services/folders.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>whoami /user &amp; net user %USERNAME% &amp; net localgroup &amp; icacls C:\Windows\Temp</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Local Group Memberships      *Users
+Global Group memberships     *None</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Check <code>Local Group Memberships</code> in <code>net user</code> for hidden memberships like <code>Backup Operators</code>, <code>Server Operators</code>, or <code>Hyper-V Administrators</code>. In a lab with Sysinternals installed, run <code>accesschk.exe -accepteula -uwcqv "%USERNAME%" *</code> to spot modifiable services or <code>accesschk.exe -uwdqs Users C:\</code> for writable folders.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Service Account to SYSTEM:</strong> Compromising IIS/SQL/Tomcat (which run as <code>NetworkService</code>/<code>LocalService</code> with <code>SeImpersonatePrivilege</code>) and running Potato tools in labs to get <code>SYSTEM</code>.</li>
+            <li><strong>Backup Operators Abuse:</strong> Using <code>SeBackupPrivilege</code> to copy <code>SAM</code>/<code>SYSTEM</code>/<code>NTDS.dit</code> without needing Admin rights.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Security Event ID <strong>4672</strong> (Special Privileges Assigned to New Logon) and <strong>4673 / 4674</strong> (Privileged Service Called / Operation Attempted on Privileged Object, e.g., <code>SeDebugPrivilege</code> or <code>SeLoadDriverPrivilege</code>).</li>
+            <li>Watch for <code>AdjustTokenPrivileges</code> or Potato-style named pipes (Sysmon <strong>17/18</strong>) spawned from IIS/SQL/service processes.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Strip unnecessary privileges from service accounts via GPO (<code>secpol.msc</code> &rarr; User Rights Assignment)—for instance, web servers rarely need <code>SeImpersonatePrivilege</code> if not doing Windows impersonation, or use isolated accounts.</li>
+            <li>Keep <code>Backup Operators</code> empty unless strictly required, and protect high-privilege groups under Tier 0/Protected Users.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4672:</strong> Lists every special privilege present in a newly created token.</li>
+        <li><strong>Security Event ID 4673 / 4674:</strong> Records sensitive privilege usage (when Audit Privilege Use is enabled).</li>
+        <li><strong>Security Event ID 4704 / 4705:</strong> A user right (privilege) was assigned to or removed from an account.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "A privilege marked <code>Disabled</code> in <code>whoami /priv</code> cannot be used." <strong>Reality:</strong> <code>Disabled</code> only means it isn't switched on yet for the current instant—the user STILL owns it and any process can enable it in one API call (<code>AdjustTokenPrivileges</code>)! Only privileges completely missing from <code>whoami /priv</code> are unavailable.</li>
+        <li><strong>Misconception:</strong> "Only <code>Administrators</code> can escalate with <code>whoami /priv</code>." <strong>Reality:</strong> Service accounts (<code>IIS APPPOOL</code>, <code>SQLSERVER</code>, <code>LocalService</code>) often carry <code>SeImpersonatePrivilege</code>, and <code>Backup Operators</code> carry <code>SeBackupPrivilege</code>!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Privileges are system-wide OS capabilities stored inside your Access Token; inspect them with <code>whoami /priv</code> or <code>whoami /all</code>.</li>
+        <li>Even a <code>Disabled</code> privilege in <code>whoami /priv</code> can be enabled by the process at will.</li>
+        <li>Top escalation privileges: <code>SeImpersonate</code>, <code>SeAssignPrimaryToken</code>, <code>SeDebug</code>, <code>SeBackup</code>, <code>SeRestore</code>, <code>SeTakeOwnership</code>, and <code>SeLoadDriver</code>.</li>
+        <li>Pair <code>whoami /all</code> with <code>net user</code>, <code>net localgroup</code>, <code>icacls</code>, and Sysinternals <code>accesschk</code> during VAPT enumeration.</li>
+        <li>Audit sensitive privilege usage with Event IDs <strong>4672, 4673, 4704</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You pop a shell as a low-privileged IIS web service account and run whoami /priv. You see SeImpersonatePrivilege = Disabled. Can you still use it to escalate?</summary><p>Yes! Because <code>SeImpersonatePrivilege</code> is present in your token, a tool can call <code>AdjustTokenPrivileges</code> to flip it to <code>Enabled</code> and then impersonate a <code>SYSTEM</code> token.</p></details>
+      <details class="qa"><summary>Q2: Why is membership in the built-in Backup Operators group considered equivalent to local Admin (or Domain Admin on a DC)?</summary><p>Because <code>Backup Operators</code> holds <code>SeBackupPrivilege</code> and <code>SeRestorePrivilege</code>, allowing the user to bypass all NTFS/Registry ACLs to read <code>SAM</code>/<code>SYSTEM</code> (or <code>NTDS.dit</code> on a DC) or overwrite system binaries.</p></details>
+      <details class="qa"><summary>Q3: Which single built-in command displays your user SID, all group memberships, integrity level, and all privileges together?</summary><p><code>whoami /all</code></p></details>
+    </section>
+
+    <section class="ch" id="p4-auth-creds" data-group="Phase 4: Security Architecture" data-title="Authentication: LSASS, SAM, LSA Secrets, Cached Creds, DPAPI &amp; Cred Manager">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>23. Authentication: LSASS, SAM, LSA Secrets, Cached Creds, DPAPI &amp; Credential Manager</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows never stores your normal local login password in plain text on disk—instead, it stores cryptographic <strong>hashes</strong>, <strong>tickets</strong>, and <strong>encrypted secrets</strong> across several vaults. <strong>LSASS</strong> handles live logins in memory; <strong>SAM</strong> stores local account NTLM hashes; <strong>LSA Secrets</strong> holds machine and service passwords; <strong>Cached Credentials (DCC2)</strong> lets domain laptops log in offline; <strong>DPAPI</strong> encrypts user secrets like saved browser passwords; and <strong>Credential Manager</strong> stores saved network/app passwords.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: How a Hotel Safeguards Keys &amp; Valuables</span>
+        The front-desk safe (<strong>SAM</strong>) stores fingerprint molds (NT hashes) for local staff. The manager's private drawer (<strong>LSA Secrets</strong>) stores vendor PIN codes for automated services. When the main headquarters phone line is down, a pocket offline guest list (<strong>DCC2 Cached Creds</strong>) checks the last 10 visitors. Your personal room safe (<strong>DPAPI</strong>) uses a Master Key derived from your login password to lock your credit cards (Chrome/Edge passwords &amp; <strong>Credential Manager</strong>)—while the receptionist holding today's live master badges in their head is <strong>LSASS</strong>!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Different Windows features have different credential needs: local accounts must work without a network, domain laptops must still unlock on an airplane without a Domain Controller, services need unattended logins at boot, and browsers/VPNs need an OS-provided encryption API (DPAPI) so developers don't invent weak custom encryption.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Credential Store</th><th>Where It Lives</th><th>How It Is Protected</th><th>What Attackers Find There</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>LSASS Memory</strong></td><td>RAM inside <code>lsass.exe</code></td><td>Admin/<code>SeDebugPrivilege</code> required; blocked by <strong>PPL</strong> &amp; <strong>Credential Guard</strong></td><td>Live NTLM hashes, Kerberos TGT/TGS tickets, DPAPI Master Keys, occasional WDigest/SSP cleartext</td></tr>
+            <tr><td><strong>SAM Database</strong></td><td><code>HKLM\SAM</code> (<code>System32\config\SAM</code>)</td><td>Encrypted with the <strong>BootKey</strong> from <code>HKLM\SYSTEM</code>; readable only by <code>SYSTEM</code> or offline/VSS</td><td>Local user <strong>NT hashes</strong> (MD4 of UTF-16LE password, unsalted!) usable directly in Pass-the-Hash</td></tr>
+            <tr><td><strong>LSA Secrets</strong></td><td><code>HKLM\SECURITY\Policy\Secrets</code></td><td>Encrypted with LSA key + BootKey (<code>SYSTEM</code>-only)</td><td><code>$MACHINE.ACC</code> (AD computer hash), plaintext passwords for scheduled tasks/custom services, autologon passwords</td></tr>
+            <tr><td><strong>Cached Domain Creds (DCC2)</strong></td><td><code>HKLM\SECURITY\Cache\NL$1..10</code></td><td>Slow iterated PBKDF2-HMAC-SHA1 + username salt (<code>MsCachev2</code>)</td><td>Cannot be used for Pass-the-Hash! Must be cracked offline (slow)</td></tr>
+            <tr><td><strong>DPAPI</strong></td><td><code>%APPDATA%\Microsoft\Protect\&lt;SID&gt;\</code></td><td>Master Key encrypted with the user's password SHA1/NT hash (or AD Backup Key!)</td><td>Decrypts Chrome/Edge cookies &amp; passwords, Outlook creds, Wi-Fi keys, and Credential Manager blobs</td></tr>
+            <tr><td><strong>Credential Manager</strong></td><td><code>%LOCALAPPDATA%\Microsoft\Credentials\</code> &amp; <code>Vault\</code></td><td>Encrypted via <strong>DPAPI</strong></td><td>Saved RDP passwords, SMB share credentials, Git/WinRM passwords</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong>NTLM vs. Kerberos (Quick Preview — full flows in Phase 5):</strong> Local logins and workgroup SMB use <strong>NTLM</strong> (an unsalted NT hash used in a challenge-response so the hash itself isn't sent over the wire—though the NT hash acts like a password equivalent!). Domain logins prefer <strong>Kerberos</strong> (time-stamped encrypted tickets issued by the Domain Controller).</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">List saved entries in Windows Credential Manager for the current user.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>cmdkey /list</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Currently stored credentials:
+
+    Target: Domain:target=TERMSRV/10.10.20.15
+    Type: Domain Password
+    User: CORP\svc_deploy</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Saved <code>TERMSRV/</code> (RDP) or server credentials! If an admin saved credentials with <code>cmdkey</code>, any command run in your user session (or via <code>runas /savecred</code>) might authenticate automatically without prompting!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check whether WDigest cleartext caching is disabled (should be 0 or missing) and check Cached Logons count.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest" -Name UseLogonCredential -ErrorAction SilentlyContinue; Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" -Name CachedLogonsCount</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>CachedLogonsCount : 10</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> If <code>UseLogonCredential</code> is set to <code>1</code>, Windows is dangerously caching plaintext passwords in LSASS memory! <code>CachedLogonsCount</code> defaults to <code>10</code> (set to <code>0</code> or <code>1</code> on high-security servers).</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>LSASS Dumping:</strong> Dumping <code>lsass.exe</code> memory via Task Manager, <code>comsvcs.dll MiniDump</code>, or lab tools to extract NTLM hashes and Kerberos tickets.</li>
+            <li><strong>SAM/SECURITY Offline Extraction:</strong> Dumping <code>SAM</code>, <code>SYSTEM</code>, and <code>SECURITY</code> via Shadow Copies or <code>reg save</code> as local Admin.</li>
+            <li><strong>DPAPI Theft:</strong> Using the Domain Controller's DPAPI Backup Key (as Domain Admin) or user password/LSASS master key to decrypt saved browser &amp; Credential Manager secrets.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Sysmon Event ID <strong>10</strong> (ProcessAccess) for any process opening <code>lsass.exe</code>, especially <code>rundll32.exe</code> calling <code>comsvcs.dll</code> or Task Manager dumps.</li>
+            <li>Alert on <code>reg save</code> touching <code>SAM</code>, <code>SYSTEM</code>, or <code>SECURITY</code>, and alert on <code>cmdkey /list</code> + DPAPI master key file reads.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Enable <strong>Credential Guard</strong> (isolates NTLM/Kerberos secrets in hardware-backed virtualization so even <code>SYSTEM</code> cannot read them from LSASS!) and <strong>LSA Protection (RunAsPPL)</strong>.</li>
+            <li>Add privileged domain admins to the <strong>Protected Users</strong> AD security group (disables NTLM, DES/RC4, delegation, and credential caching).</li>
+            <li>Use <strong>Windows LAPS</strong> and set <code>CachedLogonsCount</code> to <code>0</code>–<code>2</code> on servers.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 10:</strong> ProcessAccess on <code>C:\Windows\System32\lsass.exe</code>.</li>
+        <li><strong>Security Event ID 4656 / 4663:</strong> Handle requested / object accessed on SAM/SECURITY or DPAPI keys (when audited).</li>
+        <li><strong>Security Event ID 4672 &amp; 4624:</strong> Tracks logon sessions holding credentials in LSASS.</li>
+        <li><strong>System Event ID 12 / WinInit Event 12/15 (LSA Protection):</strong> Confirms whether <code>lsass.exe</code> started as a Protected Process Light.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "NT hashes in SAM are one-way encrypted so attackers need your plaintext password." <strong>Reality:</strong> In Windows NTLM authentication, knowing the raw NT hash lets an attacker authenticate directly without cracking the password (<strong>Pass-the-Hash</strong>)!</li>
+        <li><strong>Misconception:</strong> "Disabling WDigest removes all secrets from LSASS." <strong>Reality:</strong> Disabling WDigest stops cleartext passwords in LSASS, but NTLM hashes, Kerberos tickets, and DPAPI master keys remain in LSASS unless you enable <strong>Credential Guard</strong>.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>LSASS</strong> holds live NTLM hashes, Kerberos tickets, and DPAPI master keys in RAM.</li>
+        <li><strong>SAM</strong> stores local unsalted NT hashes (decrypted with <strong>BootKey</strong> from <code>SYSTEM</code>); <strong>LSA Secrets</strong> stores service/machine secrets.</li>
+        <li><strong>DCC2</strong> caches up to 10 domain logons offline; <strong>DPAPI</strong> encrypts Credential Manager &amp; browser secrets.</li>
+        <li>Inspect saved credentials quickly with <code>cmdkey /list</code> during authorized VAPT.</li>
+        <li>Defend LSASS with <strong>RunAsPPL</strong> + <strong>Credential Guard</strong>, and monitor <strong>Sysmon Event 10</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why can't an attacker perform Pass-the-Hash using a DCC2 (MsCachev2) cached domain credential?</summary><p>DCC2 is a salted, iterated PBKDF2-SHA1 hash of the NT hash used only for offline verification; it is NOT accepted by NTLM or Kerberos network authentication protocols, so it must be cracked first.</p></details>
+      <details class="qa"><summary>Q2: Which Registry value controls whether WDigest stores cleartext passwords in LSASS memory?</summary><p><code>UseLogonCredential</code> under <code>HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest</code> (<code>0</code> = disabled, <code>1</code> = enabled).</p></details>
+      <details class="qa"><summary>Q3: How does Credential Guard stop Mimikatz-style LSASS memory dumping even if an attacker becomes SYSTEM?</summary><p>Credential Guard uses Virtualization-Based Security (VBS) to move NTLM hashes and Kerberos TGTs out of <code>lsass.exe</code> into an isolated secure kernel process (<code>LsaIso.exe</code>) inaccessible from normal Ring 3 or Ring 0 memory.</p></details>
+    </section>
+
+    <section class="ch" id="p4-firewall" data-group="Phase 4: Security Architecture" data-title="Windows Defender Firewall Deep Dive">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>24. Windows Defender Firewall Deep Dive (WFP, Profiles, Rule Order, Commands &amp; Hardening)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Windows Defender Firewall</strong> is Windows' built-in host-based network firewall. Unlike an external perimeter firewall that sits at your office router, Windows Firewall sits inside every individual laptop and server—inspecting every packet entering or leaving the network card. Under the hood, it runs on a kernel engine called the <strong>Windows Filtering Platform (WFP)</strong>, adapts automatically to your network type using three <strong>Profiles</strong> (Domain, Private, Public), tracks active sessions via <strong>Stateful Inspection</strong>, and enforces both traffic rules and encrypted IPsec <strong>Connection Security Rules</strong>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Smart Bouncer Who Changes Strictness by Venue</span>
+        Imagine a security guard standing at your front door. At your company headquarters (<strong>Domain Profile</strong>), the guard lets internal IT tools through. At your home apartment (<strong>Private Profile</strong>), the guard lets your printer and smart TV talk. At a public coffee shop (<strong>Public Profile</strong>), the guard locks the door tight and blocks all incoming guests! Because the guard is <strong>stateful</strong>, if YOU send a letter out to a website, the guard remembers that and lets the website's reply envelope back in—while blocking uninvited strangers knocking from outside.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>A perimeter firewall cannot stop an attacker who has already breached one laptop inside the office LAN (lateral movement!). Host-based firewalls isolate every machine from its neighbors, blocking attackers from scanning SMB (445), WinRM (5985), or RDP (3389) across workstations.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. Windows Filtering Platform (WFP) Architecture</h4>
+      <p>Windows Firewall is not a standalone packet driver anymore—it is a service (<code>mpssvc</code>, running as <code>NT SERVICE\mpssvc</code>) that programs filtering rules into the kernel-mode <strong>WFP Base Filtering Engine (BFE)</strong>. WFP inspects traffic at multiple network stack layers (IP packet layer, TCP/UDP transport layer, and ALE Application Layer Enforcement—which knows WHICH <code>.exe</code> process owns the socket!).</p>
+
+      <h4>B. The Three Profiles &amp; Default Behavior</h4>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Profile</th><th>When Active</th><th>Default Inbound</th><th>Default Outbound</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Domain</strong></td><td>Machine can reach its Active Directory Domain Controller (authenticated via NLA)</td><td>Block (unless Allow rule matches)</td><td><strong>Allow</strong> (unless Block rule matches)</td></tr>
+            <tr><td><strong>Private</strong></td><td>Home or trusted office network marked Private</td><td>Block (unless Allow rule matches)</td><td><strong>Allow</strong></td></tr>
+            <tr><td><strong>Public</strong></td><td>Coffee shop, airport, or unidentified network</td><td>Block (strictest defaults)</td><td><strong>Allow</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4>C. Exact Rule Matching Order (Precedence!) &amp; Stateful Inspection</h4>
+      <p><strong>Stateful Inspection</strong> means if an internal app opens an outbound TCP connection (e.g., browser &rarr; 443), WFP automatically creates a temporary state entry allowing return packets for that exact connection—no Inbound Allow rule needed! When Windows evaluates explicit rules, it follows a strict top-down priority order:</p>
+      <div class="flow">
+        <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>1. Windows Service Hardening Rules (WSH)</strong><span>Built-in protections limiting core OS services (e.g., stopping Print Spooler from opening unexpected network sockets).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">2</div><div class="flow-body"><strong>2. Connection Security Rules (IPsec)</strong><span>Authenticate/encrypt peer-to-peer traffic before application rules apply (e.g., "Only allow SMB from Domain-joined admin jump hosts using Kerberos/IPsec").</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">3</div><div class="flow-body"><strong>3. Authenticated Bypass Rules</strong><span>Special Allow rules marked "Allow the connection if it is authenticated" (override normal Block rules for trusted IPsec peers).</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">4</div><div class="flow-body"><strong>4. Explicit BLOCK Rules</strong><span><strong>Block ALWAYS beats Allow!</strong> Even if 10 Allow rules permit port 445, ONE matching Block rule stops the packet.</span></div></div>
+        <div class="flow-arrow">&#8595;</div>
+        <div class="flow-step"><div class="flow-num">5</div><div class="flow-body"><strong>5. Explicit ALLOW Rules &rarr; 6. Profile Default Action</strong><span>If an Allow rule matches, traffic passes. Otherwise, the Profile's Default Action applies (Block Inbound / Allow Outbound).</span></div></div>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check all three Windows Firewall profiles, default actions, and logging settings using netsh advfirewall.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>netsh advfirewall show allprofiles</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Domain Profile Settings:
+----------------------------------------------------------------------
+State                                 ON
+Firewall Policy                       BlockInbound,AllowOutbound
+Logging:
+LogDroppedPackets                     Disable
+FileName                              %systemroot%\system32\LogFiles\Firewall\pfirewall.log</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Verify <code>State</code> is <code>ON</code> across ALL profiles, check <code>Firewall Policy</code> (BlockInbound, AllowOutbound), and notice whether packet logging (<code>LogDroppedPackets</code> / <code>LogAllowedConnections</code>) is turned on!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check active network profile, firewall status, and enabled inbound Allow rules.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-NetConnectionProfile; Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultInboundAction, DefaultOutboundAction, LogFileName; Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow | Select-Object -First 8 DisplayName, Profile</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name        : Network
+NetworkCategory : Private
+
+Name    Enabled DefaultInboundAction DefaultOutboundAction LogFileName
+----    ------- -------------------- --------------------- -----------
+Domain     True        Block                 Allow         %systemroot%\system32\LogFiles\Firewall\pfirewall.log</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Check <code>NetworkCategory</code> (if a workstation on an office LAN shows <code>Public</code> instead of <code>Domain</code>, NLA detection failed) and audit enabled Inbound Allow rules for overly broad ports like <code>Any</code> or <code>445</code>/<code>3389</code>!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Create an outbound block rule (or inbound admin rule) and enable dropped-packet logging (Lab Admin test).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># Enable logging on all profiles &amp; create a sample inbound SSH allow rule scoped to a lab subnet
+Set-NetFirewallProfile -Profile Domain,Private,Public -LogBlocked True -LogAllowed True -LogMaxSizeKilobytes 16384
+New-NetFirewallRule -DisplayName "Lab Allow SSH From JumpHost" -Direction Inbound -Protocol TCP -LocalPort 22 -RemoteAddress 10.10.10.50 -Action Allow -Profile Private</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name                  : {f4b2a11c-...}
+DisplayName           : Lab Allow SSH From JumpHost
+Enabled               : True
+Direction             : Inbound
+Action                : Allow</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Notice scoping <code>-RemoteAddress</code> to a single jump host IP instead of <code>Any</code>! Equivalent legacy CMD: <code>netsh advfirewall firewall add rule name="Lab SSH" dir=in action=allow protocol=TCP localport=22 remoteip=10.10.10.50</code>.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Read live Windows Firewall log entries (pfirewall.log) once logging is enabled.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-Content "$env:SystemRoot\System32\LogFiles\Firewall\pfirewall.log" -Tail 10</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>2026-12-07 11:48:12 DROP TCP 10.10.10.99 10.10.10.15 54120 445 52 S 123456 0 64240 - - - RECEIVE</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>DROP TCP 10.10.10.99 10.10.10.15 54120 445</code> immediately tells you host <code>.99</code> tried scanning/connecting to SMB port <code>445</code> on <code>.15</code> and was blocked!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Disabling Firewall / Adding Backdoor Rules:</strong> Running <code>netsh advfirewall set allprofiles state off</code> (very noisy!) or quietly adding an Allow rule for port 3389/445 or their C2 tool as Admin.</li>
+            <li><strong>Outbound C2 over Allowed Ports:</strong> Since Default Outbound is <strong>Allow</strong>, malware connects out over TCP 443/80/53 easily unless outbound rules block it.</li>
+            <li><strong>Bypassing via Trusted Signed Binaries (LOLBins):</strong> Running C2 traffic inside processes that already have outbound firewall exceptions, or toggling local rules when GPO allows local rule merging.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Event IDs <strong>4946, 4947, 4948</strong> (Firewall rule added/modified/deleted) and <strong>4950</strong> (Firewall profile setting changed), plus <code>Microsoft-Windows-Windows Firewall With Advanced Security/Firewall</code> log (Event <code>2003, 2004, 2005, 2006</code>).</li>
+            <li>Alert on <code>netsh advfirewall</code> or <code>Set-NetFirewallProfile -Enabled False</code> in Event <strong>4688</strong> / Sysmon <strong>1</strong>.</li>
+            <li>Enable <strong>Filtering Platform Packet Drop</strong> auditing (Event ID <strong>5152</strong> / <strong>5157</strong>) or <code>pfirewall.log</code> forwarding to spot internal port scanning.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Lock all three profiles ON via Group Policy and set <strong>Apply local firewall rules = No</strong> (prevents local admins/apps from punching holes around GPO rules!).</li>
+            <li>Block inbound SMB (445), RPC (135), WinRM (5985), and RDP (3389) between workstations; only allow them from dedicated IT/Admin subnets or via IPsec Connection Security Rules.</li>
+            <li>Consider restricting outbound traffic for high-risk apps (e.g., blocking Word/Excel/<code>mshta.exe</code>/<code>certutil.exe</code> from making outbound network connections!).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Firewall Operational Log:</strong> <code>Microsoft-Windows-Windows Firewall With Advanced Security/Firewall</code> — Event IDs <code>2003</code> (profile changed), <code>2004</code> (rule added), <code>2005</code> (rule modified), <code>2006</code> (rule deleted), <code>2033</code> (all rules deleted).</li>
+        <li><strong>Security Log:</strong> Event IDs <code>4946–4950</code> (firewall rules/profiles), <code>5152</code> (WFP dropped packet), <code>5156</code> (WFP allowed connection, includes exact Process Name &amp; PID!), <code>5157</code> (WFP blocked connection).</li>
+        <li><strong>Flat Text Log:</strong> <code>C:\Windows\System32\LogFiles\Firewall\pfirewall.log</code> (must be enabled per profile).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Allow rules override Block rules if the Allow rule is newer." <strong>Reality:</strong> In Windows Firewall, explicit <strong>Block rules ALWAYS win</strong> over Allow rules (except Authenticated Bypass IPsec rules).</li>
+        <li><strong>Misconception:</strong> "Windows Firewall blocks bad outbound malware connections by default." <strong>Reality:</strong> Default Outbound is <strong>Allow</strong> on all three profiles unless you explicitly create outbound Block rules or switch DefaultOutboundAction to Block.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Windows Firewall runs on kernel-mode <strong>WFP</strong> (<code>mpssvc</code> + BFE) and supports process-aware stateful filtering.</li>
+        <li>Three profiles (<strong>Domain, Private, Public</strong>) default to Block Inbound / Allow Outbound.</li>
+        <li>Rule priority: WSH &rarr; Connection Security (IPsec) &rarr; Authenticated Bypass &rarr; <strong>Block</strong> &rarr; Allow &rarr; Default.</li>
+        <li>Inspect and manage via <code>netsh advfirewall</code> or PowerShell <code>Get/New/Set-NetFirewallRule</code> and <code>NetFirewallProfile</code>.</li>
+        <li>Harden by blocking workstation-to-workstation SMB/WinRM/RDP, disabling local rule merging via GPO, and monitoring Events <strong>2004/4946/5156/5157</strong>.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You create an Inbound Allow rule for TCP 445 AND an Inbound Block rule for TCP 445 on the Private profile. What happens to incoming SMB packets?</summary><p>They are <strong>blocked</strong>, because Windows Firewall always evaluates explicit Block rules with higher priority than explicit Allow rules.</p></details>
+      <details class="qa"><summary>Q2: Which single PowerShell command checks whether the Windows Firewall is turned on across Domain, Private, and Public profiles?</summary><p><code>Get-NetFirewallProfile | Select-Object Name, Enabled</code> (or <code>netsh advfirewall show allprofiles</code> in CMD).</p></details>
+      <details class="qa"><summary>Q3: How can a defender identify WHICH specific executable tried to make a blocked outbound connection?</summary><p>Enable WFP Connection auditing so Security Event ID <strong>5157</strong> (blocked) and <strong>5156</strong> (allowed) record the exact Application Name and Process ID.</p></details>
+    </section>
+
+    <section class="ch" id="p4-defender" data-group="Phase 4: Security Architecture" data-title="Microsoft Defender Antivirus Deep Dive">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>25. Microsoft Defender Antivirus Deep Dive (Engines, ASR, Tamper Protection, Commands &amp; Detection)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p><strong>Microsoft Defender Antivirus</strong> (Windows Defender) is the built-in endpoint protection suite inside modern Windows. Far from a simple file scanner, it is a multi-layered defense stack combining static <strong>signature scanning</strong>, <strong>heuristics</strong>, <strong>cloud protection (MAPS)</strong>, <strong>behavior monitoring</strong>, <strong>real-time protection</strong>, <strong>Tamper Protection</strong>, <strong>SmartScreen</strong>, <strong>Attack Surface Reduction (ASR) rules</strong>, and <strong>Controlled Folder Access</strong>—and integrates directly with <strong>Microsoft Defender for Endpoint (MDE)</strong> for enterprise EDR.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Multi-Layer Airport Security</span>
+        <strong>Signatures</strong> are the wanted-posters wall (catches known malware instantly). <strong>Heuristics &amp; Emulation</strong> are X-ray machines unpacking suspicious bags in a safe box before opening them. <strong>Cloud Protection</strong> calls headquarters in 100 milliseconds to ask about a brand-new unknown file. <strong>Behavior Monitoring</strong> watches passengers inside the terminal (catching someone trying to dump LSASS even if their file looked clean). <strong>ASR Rules</strong> ban risky actions completely (like banning Word documents from spawning PowerShell). <strong>Tamper Protection</strong> puts a padlock on the security cameras so even a local Admin can't turn Defender off!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Modern attackers change one byte of a file or obfuscate scripts in memory to defeat old signature-only antivirus. Combining static, cloud, behavioral, and proactive exploit-blocking layers (ASR) stops threats before and during execution.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>The core service <code>MsMpEng.exe</code> (<code>WinDefend</code>) runs in Session 0 as a <strong>Protected Process Light (PPL)</strong>, paired with the kernel minifilter driver <code>WdFilter.sys</code> (intercepting every file create/read/execute) and the ELAM boot driver <code>WdBoot.sys</code>.</p>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Defender Feature</th><th>What It Does (Plain English)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Signature &amp; Heuristic Scanning</strong></td><td>Matches known malware patterns and inspects suspicious PE anomalies/obfuscation using a built-in CPU emulator.</td></tr>
+            <tr><td><strong>Real-Time Protection (RTP)</strong></td><td><code>WdFilter.sys</code> intercepts file writes, downloads, and executions live (plus scans memory &amp; scripts via AMSI).</td></tr>
+            <tr><td><strong>Cloud-Delivered Protection (MAPS)</strong></td><td>Sends lightweight file metadata/hashes to Microsoft's ML cloud for instant verdicts ("Block at First Sight").</td></tr>
+            <tr><td><strong>Behavior Monitoring</strong></td><td>Watches live process actions (e.g., LSASS memory reads, suspicious process hollowing, ransomware mass-encryption).</td></tr>
+            <tr><td><strong>Tamper Protection</strong></td><td>Blocks local Admins, scripts, and registry edits from disabling RTP, Behavior Monitoring, or adding malicious exclusions—only Intune/MDE or interactive Windows Security UI can change them!</td></tr>
+            <tr><td><strong>Exclusions &amp; Quarantine</strong></td><td>Exclusions skip scanning paths/extensions/processes (huge risk if abused!). Quarantine moves detected malware into an encrypted vault under <code>C:\ProgramData\Microsoft\Windows Defender\Quarantine</code>.</td></tr>
+            <tr><td><strong>SmartScreen</strong></td><td>Reputation check on downloaded files (<code>Zone.Identifier</code>) and URLs in Edge/Explorer.</td></tr>
+            <tr><td><strong>Attack Surface Reduction (ASR)</strong></td><td>Proactive rule set blocking common attacker behaviors: e.g., Office macros spawning child processes, credential stealing from LSASS, unsigned USB executables, obfuscated scripts.</td></tr>
+            <tr><td><strong>Controlled Folder Access</strong></td><td>Anti-ransomware lock: only allowlisted apps can modify files in Protected Folders (Documents, Desktop, etc.).</td></tr>
+            <tr><td><strong>Defender for Endpoint (MDE)</strong></td><td>Enterprise cloud EDR platform adding centralized alerts, threat hunting (KQL), automated investigation, and tamper management across thousands of hosts.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check Defender health, Tamper Protection, Real-Time Protection, Cloud, and signature age.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-MpComputerStatus | Select-Object AntivirusEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IsTamperProtected, AntivirusSignatureLastUpdated</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>AntivirusEnabled            : True
+RealTimeProtectionEnabled   : True
+BehaviorMonitorEnabled      : True
+IsTamperProtected           : True
+AntivirusSignatureLastUpdated : 07-12-2026 08:15:00</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Verify all protections are <code>True</code> and signatures are recent. If <code>IsTamperProtected</code> is <code>False</code>, a local Admin (or attacker with Admin) can weaken Defender via PowerShell/Registry!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">View current Defender preferences including Exclusions and ASR rules (Admin may be needed to view exclusions on hardened hosts).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-MpPreference | Select-Object ExclusionPath, ExclusionExtension, ExclusionProcess, AttackSurfaceReductionRules_Ids, EnableControlledFolderAccess</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ExclusionPath                  : {C:\DevBuild}
+ExclusionExtension             : {}
+ExclusionProcess               : {}
+AttackSurfaceReductionRules_Ids: {9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2}
+EnableControlledFolderAccess   : 0</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Any broad <code>ExclusionPath</code> (like <code>C:\</code>, <code>C:\Users</code>, or a writable build folder)—in VAPT, discovering a writable excluded folder lets payloads execute without Real-Time scanning! (Note: Windows 11 hides exclusions from non-admin users by default.)</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Configure Defender settings, add an exclusion (lab demo), and run a Quick Scan.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code># Lab-only examples (blocked if Tamper Protection is ON without Intune/UI):
+# Set-MpPreference -MAPSReporting Advanced
+# Add-MpPreference -ExclusionPath "C:\Lab\QuarantineTest"
+Start-MpScan -ScanType QuickScan</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>(Runs a Quick Scan across common startup/memory paths and exits 0 if clean)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> If <code>Set-MpPreference</code> or <code>Add-MpPreference</code> is blocked silently or throws an error, <strong>Tamper Protection</strong> is doing its job!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Use MpCmdRun.exe (Defender's native CLI) to update signatures or scan a folder.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>"%ProgramFiles%\Windows Defender\MpCmdRun.exe" -SignatureUpdate &amp; "%ProgramFiles%\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File C:\Lab</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Signature update started . . .
+Signature update finished.
+Scan starting...
+Scan finished.</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>MpCmdRun.exe</code> is also handy in blue-team scripts (e.g., <code>-GetFiles</code> collects Defender diagnostic logs).</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse / Evade It</h4>
+          <ul>
+            <li><strong>Exclusion Hunting &amp; Abuse:</strong> Checking <code>ExclusionPath</code> or adding <code>C:\</code> to exclusions (when Tamper Protection is off) so payloads drop unscanned.</li>
+            <li><strong>Signature/AMSI Evasion:</strong> Encrypting/packing payloads (so disk signatures fail), running fileless in memory, or patching AMSI in PowerShell.</li>
+            <li><strong>Defense Evasion (Disabling / Safe Mode):</strong> Trying to kill <code>MsMpEng.exe</code> via BYOVD drivers, or rebooting into Safe Mode where Defender services don't load.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor <code>Microsoft-Windows-Windows Defender/Operational</code> for Event IDs <strong>1116/1117</strong> (malware detected/blocked), <strong>5001</strong> (RTP disabled!), <strong>5007</strong> (config/exclusion changed!), and <strong>1121/1122</strong> (ASR rule blocked/audited!).</li>
+            <li>Alert immediately on any command running <code>Add-MpPreference</code>, <code>Set-MpPreference -DisableRealtimeMonitoring</code>, or editing <code>HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Ensure <strong>Tamper Protection</strong>, <strong>Cloud-Delivered Protection (MAPS)</strong>, and <strong>Block at First Sight</strong> are ON across every endpoint.</li>
+            <li>Enable key <strong>ASR Rules</strong> (especially blocking credential stealing from LSASS, blocking Office child processes, and blocking untrusted unsigned USB executables).</li>
+            <li>Hide local Defender exclusions from non-admin users (<code>HideExclusionsFromLocalUsers</code>) and never exclude broad folders like <code>C:\Temp</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Defender Operational Log:</strong> <code>Microsoft-Windows-Windows Defender/Operational</code> — <code>1000/1001</code> (scan start/finish), <code>1116</code> (malware detected), <code>1117</code> (action taken), <code>1121</code> (ASR rule blocked), <code>5001</code> (Real-Time Protection disabled), <code>5007</code> (config/exclusion modified), <code>5013</code> (Tamper Protection blocked a change!).</li>
+        <li><strong>Text Support Logs:</strong> <code>C:\ProgramData\Microsoft\Windows Defender\Support\MPLog-*.log</code> (contains detailed detection &amp; scan history).</li>
+        <li><strong>Quarantine Folder:</strong> <code>C:\ProgramData\Microsoft\Windows Defender\Quarantine\</code>.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "As local Administrator, I can always turn off Defender with <code>Set-MpPreference -DisableRealtimeMonitoring $true</code>." <strong>Reality:</strong> When <strong>Tamper Protection</strong> is enabled, even local Admins and <code>SYSTEM</code> scripts are blocked from changing Defender settings via PowerShell or Registry (firing Event ID <code>5013</code>)!</li>
+        <li><strong>Misconception:</strong> "Adding <code>C:\Users</code> to Defender exclusions is fine for developer speed." <strong>Reality:</strong> Any exclusion lets malware execute completely uninspected inside that folder—always exclude only narrow, non-user-writable build paths if truly required.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Defender stacks <strong>Signatures, Heuristics, Cloud (MAPS), Behavior Monitoring, SmartScreen, ASR,</strong> and <strong>Controlled Folder Access</strong>.</li>
+        <li><code>MsMpEng.exe</code> (PPL) + <code>WdFilter.sys</code> + <code>WdBoot.sys</code> protect from boot to runtime.</li>
+        <li><strong>Tamper Protection</strong> prevents even local Admins/scripts from disabling protections or adding exclusions.</li>
+        <li>Manage and inspect with <code>Get-MpComputerStatus</code>, <code>Get-MpPreference</code>, <code>Start-MpScan</code>, and <code>MpCmdRun.exe</code>.</li>
+        <li>Watch Defender Operational Events <strong>1116, 1121, 5001, 5007, 5013</strong> for malware and tampering attempts.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You run Add-MpPreference -ExclusionPath C:\Temp as an elevated local Admin, and it fails or silently reverts. Why?</summary><p><strong>Tamper Protection</strong> is enabled (<code>IsTamperProtected: True</code>), blocking programmatic/local modifications to Defender exclusions and firing Event ID <strong>5013</strong>.</p></details>
+      <details class="qa"><summary>Q2: Which Defender Operational Event IDs tell a SOC analyst that someone added an exclusion or disabled Real-Time Protection?</summary><p>Event ID <strong>5007</strong> (configuration/exclusions changed) and Event ID <strong>5001</strong> (Real-Time Protection disabled).</p></details>
+      <details class="qa"><summary>Q3: What is the security difference between Controlled Folder Access and Attack Surface Reduction (ASR) rules?</summary><p><strong>Controlled Folder Access</strong> protects personal/data folders from unauthorized modifications (anti-ransomware), while <strong>ASR rules</strong> block high-risk execution behaviors (like Office spawning scripts or dumping LSASS).</p></details>
+    </section>
+
+    <section class="ch" id="p4-protections" data-group="Phase 4: Security Architecture" data-title="AMSI, ETW, AppLocker, WDAC, VBS/HVCI, Credential Guard, PPL, BitLocker &amp; TPM">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>26. Platform Defenses: AMSI, ETW, AppLocker, WDAC, VBS/HVCI, Credential Guard, PPL, BitLocker, Secure Boot &amp; TPM</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Modern Windows stacks hardware, hypervisor, kernel, and script-level defenses so no single weakness compromises the system. Together they inspect scripts in memory (<strong>AMSI</strong>), stream telemetry (<strong>ETW</strong>), restrict what software can run (<strong>AppLocker</strong> &amp; <strong>WDAC</strong>), isolate secrets and kernel code inside a hidden micro-virtual-machine (<strong>VBS / HVCI / Credential Guard</strong>), lock down sensitive processes (<strong>PPL</strong>), and encrypt disks bound to hardware chips (<strong>BitLocker + TPM + Secure Boot</strong>).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Medieval Castle's Concentric Walls</span>
+        <strong>BitLocker + TPM + Secure Boot</strong> are the moat and drawbridge—if someone steals the laptop physically, the disk stays locked. <strong>AppLocker / WDAC</strong> is the gatekeeper with an approved guest list (unapproved EXEs aren't allowed inside). <strong>AMSI &amp; ETW</strong> are hallway guards inspecting open letters right before they are read aloud. <strong>PPL</strong> puts armored glass around the king's guard (<code>lsass.exe</code>). And <strong>VBS / HVCI / Credential Guard</strong> puts the royal vault inside an underground bunker controlled by a separate hypervisor that even the castle's own kernel can't break into!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Attackers kept finding ways around traditional file-based AV: running scripts directly in memory ("fileless malware"), becoming Admin to dump LSASS or load unsigned kernel shellcode, or booting a stolen laptop from a Linux USB stick to read the C: drive. Each defense closes one of those exact gaps.</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Defense Control</th><th>What It Protects / How It Works</th><th>Common Lab Bypass / Limitation</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>AMSI</strong><br>(Antimalware Scan Interface)</td><td>A standard API (<code>amsi.dll</code>) loaded into PowerShell, WSH (VBScript/JScript), .NET 4.8+, and Office VBA. Sends de-obfuscated script buffers to Defender/EDR right before execution.</td><td><code>amsi.dll</code> lives inside the user's own process memory! Attackers try patching <code>AmsiScanBuffer</code> in RAM (though EDR/Script Block Logging still watches).</td></tr>
+            <tr><td><strong>ETW</strong><br>(Event Tracing for Windows)</td><td>High-speed kernel/user telemetry bus feeding Event Logs, Defender, and EDRs (including .NET CLR assembly loads and PowerShell logs).</td><td>User-mode ETW providers (inside <code>ntdll!EtwEventWrite</code>) can be patched in-process; <strong>Kernel ETW-TI</strong> cannot be patched from User Mode.</td></tr>
+            <tr><td><strong>AppLocker</strong></td><td>Application allowlisting (Enterprise/Server GPO) blocking EXEs, Scripts, Installers, and DLLs based on Publisher, Path, or Hash.</td><td>Path rules allowing all of <code>C:\Windows\</code> can be bypassed via user-writable Windows subfolders (<code>C:\Windows\Tasks</code>, <code>Tracing</code>) or LOLBins (<code>msbuild.exe</code>).</td></tr>
+            <tr><td><strong>WDAC</strong><br>(Windows Defender Application Control / Device Guard)</td><td>Next-gen code integrity enforced by the <strong>Kernel &amp; Hypervisor (HVCI)</strong>. Controls drivers AND user apps, disables PowerShell interactive abuse (enforces CLM), and blocks unsigned DLLs/scripts.</td><td>Much stronger than AppLocker! Harder to deploy without breaking legacy apps; bypasses require signed vulnerable tools or missing blocklist rules.</td></tr>
+            <tr><td><strong>VBS &amp; HVCI</strong><br>(Virtualization-Based Security &amp; Memory Integrity)</td><td>Uses Hyper-V (VTL 1 Secure Kernel) isolated beneath normal Windows (VTL 0). <strong>HVCI</strong> ensures NO kernel memory page can be both Writable and Executable—blocking kernel shellcode &amp; unsigned driver exploits!</td><td>Requires 64-bit CPU with hardware virtualization (VT-x/AMD-V) and compliant signed drivers.</td></tr>
+            <tr><td><strong>Credential Guard</strong></td><td>Runs inside VBS (<code>LsaIso.exe</code> in VTL 1) to isolate NTLM hashes, Kerberos TGTs, and derived secrets away from normal <code>lsass.exe</code>.</td><td>Blocks traditional LSASS dumping! Still cannot stop active session token theft or stealing Kerberos service tickets / DPAPI keys on compromised user sessions.</td></tr>
+            <tr><td><strong>LSA Protection (PPL)</strong></td><td>Marks <code>lsass.exe</code> as <strong>Protected Process Light</strong> (<code>RunAsPPL=1</code>). Non-PPL processes—even running as <code>SYSTEM</code> with <code>SeDebugPrivilege</code>—cannot open <code>PROCESS_VM_READ</code> handles to LSASS!</td><td>Can only be bypassed by loading a kernel driver (BYOVD) or rebooting after disabling <code>RunAsPPL</code> (blocked if UEFI-locked).</td></tr>
+            <tr><td><strong>BitLocker, Secure Boot &amp; TPM</strong></td><td><strong>TPM 2.0</strong> stores BitLocker's disk encryption key and checks boot measurements; <strong>Secure Boot</strong> verifies UEFI bootloader signatures.</td><td>If BitLocker uses TPM-only without a PIN/pre-boot auth on older setups, physical DMA/SPI bus sniffing attacks exist (mitigated by BitLocker PIN + Kernel DMA Protection).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check VBS, HVCI, Credential Guard, and LSA Protection (RunAsPPL) status on the host.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard | Select-Object VirtualizationBasedSecurityStatus, SecurityServicesRunning; Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" -Name RunAsPPL -ErrorAction SilentlyContinue</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>VirtualizationBasedSecurityStatus : 2
+SecurityServicesRunning           : {1, 2}
+
+RunAsPPL : 1</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>VirtualizationBasedSecurityStatus = 2</code> means VBS is running! In <code>SecurityServicesRunning</code>: <code>1</code> = Credential Guard, <code>2</code> = HVCI (Memory Integrity). <code>RunAsPPL = 1</code> (or <code>2</code> without UEFI lock) means LSASS PPL is active.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">Check BitLocker disk encryption status and TPM status (requires Administrator).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>manage-bde -status C:</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Volume C: [Windows]
+    Conversion Status:    Fully Encrypted
+    Percentage Encrypted: 100.0%
+    Protection Status:    Protection On
+    Key Protectors:       TPM, Numerical Password</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Ensure <code>Protection Status</code> is <code>Protection On</code> (not Suspended) and verify <code>TPM</code> is present (or <code>Get-Tpm</code> in PowerShell).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check PowerShell Language Mode (FullLanguage vs ConstrainedLanguage from AppLocker/WDAC) and AppLocker policy.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>$ExecutionContext.SessionState.LanguageMode; Get-AppLockerPolicy -Effective -ErrorAction SilentlyContinue</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ConstrainedLanguage</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> If <code>LanguageMode</code> returns <code>ConstrainedLanguage</code>, AppLocker/WDAC is blocking arbitrary .NET/Win32 API calls inside PowerShell!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Probe / Evade</h4>
+          <ul>
+            <li><strong>AMSI/ETW Patching:</strong> Patching <code>AmsiScanBuffer</code> or <code>EtwEventWrite</code> inside the current process to hide PowerShell/.NET payloads.</li>
+            <li><strong>AppLocker Bypass via LOLBins:</strong> Running unsigned C# via <code>MSBuild.exe</code> or writable paths like <code>C:\Windows\Tasks</code> when AppLocker lacks strict rules.</li>
+            <li><strong>PPL / Credential Guard Checks:</strong> Checking early whether LSASS is protected so they don't trigger instant EDR alerts with a failing LSASS dump attempt.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor AppLocker Event Logs (<code>AppLocker/EXE and DLL</code> Event IDs <code>8003/8004</code>) and WDAC Code Integrity logs (<code>CodeIntegrity/Operational</code> Event IDs <code>3076/3077</code>).</li>
+            <li>Detect AMSI/ETW tampering via kernel telemetry, Script Block Logging (4104), and EDR memory-integrity checks on <code>amsi.dll</code> / <code>ntdll.dll</code>.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Enable <strong>VBS + HVCI + Credential Guard + LSA Protection (RunAsPPL)</strong> together on Windows 10/11 Enterprise and Server 2022+.</li>
+            <li>Deploy <strong>WDAC</strong> (or strict AppLocker blocking writable <code>C:\Windows\</code> subfolders and Microsoft's recommended LOLBin block rules).</li>
+            <li>Enforce <strong>BitLocker + TPM 2.0 + Secure Boot</strong> on all laptops and mobile endpoints.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>CodeIntegrity Operational Log:</strong> <code>Microsoft-Windows-CodeIntegrity/Operational</code> (Event IDs <code>3076</code> audit / <code>3077</code> block for WDAC &amp; driver integrity; <code>3065/3066</code> for LSA PPL blocks).</li>
+        <li><strong>AppLocker Logs:</strong> <code>Microsoft-Windows-AppLocker/EXE and DLL</code> &amp; <code>MSI and Script</code> (<code>8002</code> allowed, <code>8003</code> would-block audit, <code>8004</code> blocked).</li>
+        <li><strong>BitLocker Log:</strong> <code>Microsoft-Windows-BitLocker/BitLocker Management</code>.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "BitLocker protects files while a user is logged into Windows." <strong>Reality:</strong> BitLocker unlocks the drive at boot—it protects against <em>offline physical theft</em> or booting another OS. Once Windows is running, NTFS permissions and EDR protect files.</li>
+        <li><strong>Misconception:</strong> "AppLocker automatically enables Constrained Language Mode for scripts if you only configure EXE rules." <strong>Reality:</strong> You must configure AppLocker <strong>Script rules</strong> (or WDAC) to trigger PowerShell Constrained Language Mode.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>AMSI</strong> inspects PowerShell/WSH/.NET scripts in memory; <strong>ETW</strong> streams OS &amp; security telemetry.</li>
+        <li><strong>AppLocker</strong> &amp; <strong>WDAC</strong> enforce application allowlisting (WDAC uses hypervisor/kernel enforcement).</li>
+        <li><strong>VBS / HVCI / Credential Guard</strong> use a Hyper-V isolated enclave (VTL 1) to protect LSASS secrets and block unsigned kernel code.</li>
+        <li><strong>LSA Protection (RunAsPPL)</strong> blocks non-PPL processes (even Admins) from reading LSASS memory.</li>
+        <li><strong>BitLocker + TPM + Secure Boot</strong> secure the physical disk and pre-boot chain.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does RunAsPPL stop an Administrator with SeDebugPrivilege from dumping lsass.exe?</summary><p>Because Windows enforces Protected Process Light (PPL) in the kernel—even <code>SYSTEM</code> with <code>SeDebugPrivilege</code> cannot obtain <code>PROCESS_VM_READ</code> access to a PPL process unless the caller holds a matching or higher PPL signer level.</p></details>
+      <details class="qa"><summary>Q2: What happens inside PowerShell when WDAC or AppLocker Script Rules are active?</summary><p>PowerShell automatically drops into <strong>Constrained Language Mode (CLM)</strong>, blocking direct Win32 API calls, arbitrary .NET types, and reflection-based in-memory loaders.</p></details>
+      <details class="qa"><summary>Q3: Which Win32_DeviceGuard property values confirm both Credential Guard and HVCI are actively running?</summary><p><code>VirtualizationBasedSecurityStatus</code> equals <code>2</code> (Running), and <code>SecurityServicesRunning</code> contains both <code>1</code> (Credential Guard) and <code>2</code> (HVCI).</p></details>
+    </section>
+
+    <section class="ch" id="p4-signing-cbt" data-group="Phase 4: Security Architecture" data-title="SMB Signing, LDAP Signing &amp; Channel Binding">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 4 · Security Architecture</span>
+          <h2>27. SMB Signing, LDAP Signing &amp; Channel Binding (CBT)</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>When Windows authenticates across a network using NTLM, an attacker sitting in the middle of the network can catch that login handshake and forward it to another server—a devastating attack called <strong>NTLM Relaying</strong>. Microsoft stops NTLM relaying using three cryptographic safeguards: <strong>SMB Signing</strong> (every SMB packet carries a tamper-proof signature), <strong>LDAP Signing</strong> (every LDAP packet is signed), and <strong>Channel Binding (CBT / Extended Protection for Authentication)</strong> (ties the authentication request cryptographically to the exact TLS tunnel it arrived over).</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Wax Seals &amp; Envelope Serial Numbers</span>
+        Imagine an attacker intercepts your signed bank check and mails it to a different bank branch (<strong>NTLM Relay</strong>). <strong>SMB/LDAP Signing</strong> requires every follow-up instruction inside the conversation to be sealed with a secret session key that only the real sender knows—so the attacker cannot slip in "create an admin user" commands! <strong>Channel Binding (CBT)</strong> goes even further: it prints the exact serial number of the armored truck (the server's TLS certificate) right onto the check, so if an attacker tries to carry your check over to a different truck (another server like AD CS or LDAPS), the receiving server instantly rejects it!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>NTLM is a challenge-response protocol that lacks built-in mutual authentication over unencrypted channels. Without signing or Channel Binding, tools like <code>ntlmrelayx</code> can relay a workstation's or Domain Controller's coerced NTLM authentication straight onto another machine's SMB share (to execute code) or onto Active Directory's LDAP/AD CS servers (to take over the entire domain!).</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Control</th><th>Default Windows Behavior</th><th>What Happens When Enforced</th><th>Attack It Blocks</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>SMB Signing</strong></td><td><strong>Required on Domain Controllers</strong>, but <em>Enabled/Negotiated (NOT required!)</em> on standard Windows Servers &amp; Workstations (Windows 11 24H2+ / Server 2025 tightened defaults).</td><td>Both client &amp; server sign every SMB message with the session key; unsigned/relayed SMB commands are dropped.</td><td><strong>NTLM Relay to SMB</strong> (e.g., Responder + <code>ntlmrelayx</code> dumping SAM or running commands across workstations/servers).</td></tr>
+            <tr><td><strong>LDAP Signing</strong></td><td>Not required by default on older AD Domain Controllers (<code>LDAPServerIntegrity = 1</code> Negotiated).</td><td>Requires integrity signing on plaintext LDAP (TCP 389). Must set to <code>2</code> (Required).</td><td><strong>NTLM Relay to LDAP</strong> (creating computer accounts, writing RBCD delegation, or granting DCSync ACLs!).</td></tr>
+            <tr><td><strong>LDAP Channel Binding (CBT)</strong></td><td>Off/When Supported by default on many DCs (<code>LdapEnforceChannelBinding = 0</code>).</td><td>Binds NTLM/Negotiate auth inside <strong>LDAPS (TCP 636)</strong> to the server's TLS certificate hash (<code>1</code> = when supported, <code>2</code> = Always Required).</td><td><strong>NTLM Relay to LDAPS (port 636)</strong>—remember: LDAPS encrypts traffic, which normally skips LDAP signing unless CBT is enabled!</td></tr>
+            <tr><td><strong>EPA / CBT on HTTP (AD CS)</strong></td><td>Off by default on AD CS Web Enrollment (<code>/certsrv</code>).</td><td>Requires TLS Channel Binding Tokens on IIS/HTTPS endpoints.</td><td><strong>ESC8</strong> (relaying coerced DC/user NTLM auth to AD CS Web Enrollment to steal domain certificates!).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check whether local SMB Client and SMB Server require cryptographic SMB Signing.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-SmbServerConfiguration | Select-Object EnableSecuritySignature, RequireSecuritySignature; Get-SmbClientConfiguration | Select-Object EnableSecuritySignature, RequireSecuritySignature</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>EnableSecuritySignature RequireSecuritySignature
+----------------------- ------------------------
+                   True                    False</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>EnableSecuritySignature = True</code> with <code>RequireSecuritySignature = False</code> means signing is ONLY optional! Attackers scanning a network with <code>nxc smb &lt;subnet&gt; --gen-relay-list</code> look specifically for <code>signing:False</code> hosts to relay NTLM into!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check LDAP Signing and LDAP Channel Binding Registry settings on a Domain Controller.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\NTDS\Parameters" -Name LDAPServerIntegrity, LdapEnforceChannelBinding -ErrorAction SilentlyContinue</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>LDAPServerIntegrity       : 1
+LdapEnforceChannelBinding : 0</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>LDAPServerIntegrity</code> should be <code>2</code> (Require signing) and <code>LdapEnforceChannelBinding</code> should be <code>2</code> (Always) or at least <code>1</code> (When supported). Values <code>1</code> / <code>0</code> above mean an attacker could relay NTLM to LDAP/LDAPS!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse Missing Signing/CBT</h4>
+          <ul>
+            <li><strong>SMB Relay:</strong> Capturing NTLM via Responder/LLMNR or PetitPotam and relaying it to any server with <code>RequireSecuritySignature = False</code> to gain local Admin execution.</li>
+            <li><strong>LDAP / LDAPS Relay:</strong> Relaying coerced DC or admin auth to TCP 389 (if LDAP signing &lt; 2) or TCP 636 (if CBT = 0) to add a rogue computer or modify AD permissions.</li>
+            <li><strong>AD CS ESC8 Relay:</strong> Relaying coerced NTLM auth to an AD CS HTTP/HTTPS enrollment server lacking EPA/CBT to mint a Domain Controller / Admin certificate!</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>On Domain Controllers, inspect Directory Service Event IDs <strong>2886–2889</strong> (identifies clients making unsigned LDAP binds before enforcing <code>LDAPServerIntegrity=2</code>) and <strong>3039–3041</strong> (identifies clients failing Channel Binding).</li>
+            <li>Watch for sudden cross-host SMB/LDAP authentication anomalies and unexpected computer account creations (Event <strong>4741</strong>).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Set <strong>Microsoft network server/client: Digitally sign communications (always)</strong> = Enabled across ALL servers and workstations via GPO.</li>
+            <li>Set <code>LDAPServerIntegrity = 2</code> and <code>LdapEnforceChannelBinding = 2</code> on all Domain Controllers (after auditing Events 2889/3039 for legacy appliances).</li>
+            <li>Enable <strong>Extended Protection for Authentication (EPA)</strong> and HTTPS on AD CS Web Enrollment (or disable Web Enrollment if unused).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Directory Service Log (DC):</strong> Event ID <code>2886</code>/<code>2887</code> (summary of unsigned LDAP binds), <code>2889</code> (exact IP/user performing unsigned LDAP bind), <code>3039</code> (LDAPS bind without valid Channel Binding Token).</li>
+        <li><strong>SMBServer / SMBClient Operational Logs:</strong> Records failed SMB connections when signing mismatches occur.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Using LDAPS (port 636 over TLS) automatically stops NTLM relay to Active Directory." <strong>Reality:</strong> LDAPS encrypts the wire, so it skips plaintext LDAP signing—which means an attacker can STILL relay NTLM from HTTP/SMB into LDAPS unless <strong>Channel Binding (CBT)</strong> is explicitly enabled on the DC!</li>
+        <li><strong>Misconception:</strong> "<code>EnableSecuritySignature = True</code> enforces SMB signing." <strong>Reality:</strong> <code>Enable</code> only means "negotiate if asked"; you MUST set <code>RequireSecuritySignature = True</code> to block NTLM relay.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>SMB Signing</strong>, <strong>LDAP Signing</strong>, and <strong>Channel Binding (CBT)</strong> exist to stop <strong>NTLM Relay</strong> attacks.</li>
+        <li>Always check <code>RequireSecuritySignature</code> (must be <code>True</code>, not just <code>EnableSecuritySignature</code>).</li>
+        <li>On DCs, set <code>LDAPServerIntegrity = 2</code> and <code>LdapEnforceChannelBinding = 2</code>.</li>
+        <li>LDAPS (636) STILL permits NTLM relay unless <strong>Channel Binding (CBT)</strong> is enforced; AD CS HTTP needs <strong>EPA/HTTPS</strong>.</li>
+        <li>Audit legacy devices first using Directory Service Event IDs <strong>2889</strong> and <strong>3039</strong> before enforcing DC-wide signing/CBT.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: On a Windows file server, EnableSecuritySignature is True and RequireSecuritySignature is False. Is it safe against NTLM-to-SMB relay?</summary><p>No! Because <code>RequireSecuritySignature</code> is <code>False</code>, the server does not force signing, so an attacker can negotiate an unsigned SMB session and relay NTLM credentials to it.</p></details>
+      <details class="qa"><summary>Q2: Why does LDAP Signing alone fail to protect LDAPS (port 636), and what fixes it?</summary><p>TLS encryption on LDAPS bypasses plaintext LDAP integrity signing. Enforcing <strong>LDAP Channel Binding (LdapEnforceChannelBinding = 2)</strong> binds NTLM auth to the exact TLS certificate, blocking LDAPS relay.</p></details>
+      <details class="qa"><summary>Q3: Which Event ID on a Domain Controller lists the exact IP addresses of legacy clients still making unsigned LDAP binds?</summary><p>Directory Service Event ID <strong>2889</strong>.</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>
