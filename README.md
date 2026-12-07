@@ -63,6 +63,11 @@ Every chapter follows a consistent 9-part learning template:
 25. [Microsoft Defender Antivirus Deep Dive (Engines, ASR, Tamper Protection, Commands & Detection)](windows-security-notes.html#p4-defender)
 26. [Platform Defenses: AMSI, ETW, AppLocker, WDAC, VBS/HVCI, Credential Guard, PPL, BitLocker, Secure Boot & TPM](windows-security-notes.html#p4-protections)
 27. [SMB Signing, LDAP Signing & Channel Binding (CBT)](windows-security-notes.html#p4-signing-cbt)
+
+### Phase 5: Networking and Protocols
+28. [Core Windows Protocols: SMB, RPC, WinRM, RDP, WMI, DCOM, LDAP, DNS, DHCP, NetBIOS & LLMNR](windows-security-notes.html#p5-core-protocols)
+29. [NTLM & Kerberos Authentication Flows Step by Step](windows-security-notes.html#p5-ntlm-kerberos-flows)
+30. [Essential Windows Networking Commands](windows-security-notes.html#p5-net-commands)
 <!-- TOC_END -->
 
 ---

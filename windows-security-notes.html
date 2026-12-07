@@ -4197,6 +4197,394 @@ LdapEnforceChannelBinding : 0</pre></div>
       <details class="qa"><summary>Q3: Which Event ID on a Domain Controller lists the exact IP addresses of legacy clients still making unsigned LDAP binds?</summary><p>Directory Service Event ID <strong>2889</strong>.</p></details>
     </section>
 
+    <!-- ============================================================
+         PHASE 5: NETWORKING AND PROTOCOLS
+         ============================================================ -->
+
+    <section class="ch" id="p5-core-protocols" data-group="Phase 5: Networking &amp; Protocols" data-title="SMB, RPC, WinRM, RDP, WMI, DCOM, LDAP, DNS, DHCP, NetBIOS &amp; LLMNR">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 5 · Networking &amp; Protocols</span>
+          <h2>28. Core Windows Protocols: SMB, RPC, WinRM, RDP, WMI, DCOM, LDAP, DNS, DHCP, NetBIOS &amp; LLMNR</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows machines communicate across corporate networks using a core family of protocols—for file sharing (<strong>SMB</strong>), remote administration (<strong>RPC, WinRM, RDP, WMI, DCOM</strong>), directory lookups (<strong>LDAP</strong>), and IP/name resolution (<strong>DNS, DHCP, NetBIOS, LLMNR</strong>). Every single VAPT network scan or internal lateral-movement step targets one or more of these exact ports.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: City Infrastructure</span>
+        <strong>DNS</strong> is the city phonebook; <strong>DHCP</strong> assigns new apartments their street address when they move in; <strong>LLMNR &amp; NetBIOS</strong> are people shouting down the hallway "Hey, is Bob here?" when the phonebook fails; <strong>LDAP</strong> is the company employee directory; <strong>SMB</strong> is the cargo freight tunnel moving files; and <strong>WinRM, WMI, DCOM, RPC, and RDP</strong> are different remote-control panels IT uses to operate machines from afar.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Enterprise Windows networks need automatic IP assignment (DHCP), Active Directory lookups (DNS/LDAP), fast file/printer sharing (SMB), and remote management without walking up to every server rack (RDP/WinRM/WMI/RPC).</p>
+
+      <h3>3. How it works in the background</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>Protocol</th><th>Ports</th><th>Purpose</th><th>Primary VAPT / Security Risk</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>SMB</strong> (Server Message Block)</td><td>TCP 445 (legacy 139)</td><td>File/printer sharing (<code>C$</code>, <code>ADMIN$</code>, <code>IPC$</code>) &amp; named pipes</td><td>Lateral movement (PSExec/SMBExec), NTLM relay (if signing off), EternalBlue (SMBv1), anonymous share browsing.</td></tr>
+            <tr><td><strong>RPC</strong> (MS-RPC)</td><td>TCP 135 + Dynamic 49152–65535</td><td>Remote procedure calls (SCM, Task Scheduler, DCSync)</td><td>Remote service creation, Print Spooler / PetitPotam auth coercion, DCSync AD replication.</td></tr>
+            <tr><td><strong>WinRM</strong> (Windows Remote Mgmt)</td><td>TCP 5985 (HTTP/Negotiate), 5986 (HTTPS)</td><td>PowerShell Remoting over WS-Management</td><td>Fastest lateral movement for Admins (<code>Enter-PSSession</code> / <code>evil-winrm</code> in labs). Traffic is encrypted even on 5985 if using Kerberos/NTLM Negotiate!</td></tr>
+            <tr><td><strong>RDP</strong> (Remote Desktop)</td><td>TCP/UDP 3389</td><td>Full graphical desktop remote session</td><td>Exposing 3389 to Internet = brute-force/ransomware #1 entry point; credential caching without Restricted Admin mode.</td></tr>
+            <tr><td><strong>WMI &amp; DCOM</strong></td><td>TCP 135 + Dynamic high ports (WMI also over WinRM)</td><td>Remote system queries &amp; process execution (<code>Win32_Process.Create</code>)</td><td>Fileless remote execution (<code>wmiexec</code> / <code>dcomexec</code>) avoiding noisy SMB service drops.</td></tr>
+            <tr><td><strong>LDAP / LDAPS</strong></td><td>TCP 389 (LDAP), 636 (LDAPS), 3268/3269 (GC)</td><td>Querying &amp; modifying Active Directory objects</td><td>Full AD enumeration by ANY domain user, Kerberoasting SPN discovery, NTLM relay to LDAP/LDAPS if signing/CBT missing.</td></tr>
+            <tr><td><strong>DNS</strong></td><td>UDP/TCP 53</td><td>Resolves hostnames &amp; locates AD Domain Controllers (<code>SRV</code> records)</td><td>ADIDNS spoofing (authenticated users can sometimes add DNS records in AD!), zone transfers, DNS tunneling.</td></tr>
+            <tr><td><strong>DHCP</strong></td><td>UDP 67 / 68</td><td>Auto-assigns IP, gateway, and DNS server to clients</td><td>Rogue DHCP server / DHCPv6 spoofing (<code>mitm6</code>!) redirecting DNS to an attacker on the LAN.</td></tr>
+            <tr><td><strong>NetBIOS (NBT-NS) &amp; LLMNR</strong></td><td>UDP 137/138, TCP 139 (NBT); UDP 5355 (LLMNR)</td><td>Legacy local broadcast/multicast name resolution fallback</td><td><strong>#1 internal LAN poisoning vector</strong> (Responder catches mistyped shares &amp; steals Net-NTLMv2 hashes!).</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check whether SMBv1 is disabled, check WinRM listener status, and check if LLMNR is disabled via policy.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-SmbServerConfiguration | Select-Object EnableSMB1Protocol, EnableSMB2Protocol, EncryptData; Get-Service WinRM; Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient" -Name EnableMulticast -ErrorAction SilentlyContinue</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>EnableSMB1Protocol EnableSMB2Protocol EncryptData
+------------------ ------------------ -----------
+             False               True       False
+
+Status   Name               DisplayName
+------   ----               -----------
+Running  WinRM              Windows Remote Management (WS-Management)</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>EnableSMB1Protocol</code> must be <code>False</code>. For LLMNR, <code>EnableMulticast = 0</code> confirms LLMNR is safely turned off via GPO; if missing, LLMNR is still ON by default!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Query Active Directory DNS SRV records to find Domain Controllers and Global Catalogs.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Resolve-DnsName -Type SRV _ldap._tcp.dc._msdcs.$env:USERDNSDOMAIN</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Name                                     Type   TargetName              Port
+----                                     ----   ----------              ----
+_ldap._tcp.dc._msdcs.corp.local          SRV    dc01.corp.local         389</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Immediately reveals every Domain Controller hostname and LDAP port inside an AD domain!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Name Poisoning:</strong> Running Responder / <code>mitm6</code> against LLMNR, NBT-NS, mDNS, and DHCPv6 to steal Net-NTLMv2 hashes on internal networks.</li>
+            <li><strong>Lateral Movement:</strong> Pivoting across hosts using SMB (445), WinRM (5985), WMI/DCOM (135), or RDP (3389) once Admin creds are found.</li>
+            <li><strong>ADIDNS Poisoning:</strong> Standard domain users creating a fake <code>wpad</code> or server DNS record inside AD-integrated DNS zones (when default CreateChild permissions exist).</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Watch Event ID <strong>4624</strong> Logon Type <code>3</code> (SMB/WinRM/WMI) and Type <code>10</code> (RDP) across workstations (workstations rarely talk SMB/WinRM to each other normally!).</li>
+            <li>Monitor Event ID <strong>5140 / 5145</strong> for <code>ADMIN$</code> / <code>C$</code> share access and Event ID <strong>91</strong> (WinRM Operational) for inbound PowerShell Remoting.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Disable <strong>SMBv1</strong>, <strong>LLMNR</strong>, <strong>NetBIOS over TCP/IP</strong>, <strong>mDNS</strong>, and <strong>WPAD</strong> (and IPv6/DHCPv6 if unused!).</li>
+            <li>Block inbound <strong>445, 135, 5985, 3389</strong> between workstations using Windows Firewall; never expose 3389 or 445 to the Internet.</li>
+            <li>Require <strong>NLA (Network Level Authentication)</strong> for RDP and SMB/LDAP signing + Channel Binding.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4624 (Type 3 &amp; 10) &amp; 5140/5145:</strong> Network logons and SMB share/pipe access.</li>
+        <li><strong>WinRM Operational Log:</strong> <code>Microsoft-Windows-WinRM/Operational</code> (Event <code>91</code> creating WSMan shell, <code>169</code> auth).</li>
+        <li><strong>TerminalServices-RemoteConnectionManager/Operational:</strong> Event <code>1149</code> (RDP user authentication succeeded).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "WinRM on port 5985 sends everything in unencrypted plaintext because it says HTTP." <strong>Reality:</strong> When using NTLM or Kerberos inside WinRM, Windows encrypts the HTTP SOAP payload at the SPNEGO/GSSAPI layer! (Still use HTTPS 5986 + TLS certs for server identity protection.)</li>
+        <li><strong>Misconception:</strong> "Disabling LLMNR alone stops Responder." <strong>Reality:</strong> You must disable <strong>LLMNR</strong>, <strong>NetBIOS (NBT-NS)</strong>, and <strong>mDNS</strong> (and watch DHCPv6/WPAD) to fully close local broadcast/multicast spoofing.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li>Know the core ports: <strong>445</strong> (SMB), <strong>135</strong> (RPC/WMI/DCOM), <strong>5985/5986</strong> (WinRM), <strong>3389</strong> (RDP), <strong>389/636</strong> (LDAP/S), <strong>53</strong> (DNS), <strong>5355/137</strong> (LLMNR/NBT-NS).</li>
+        <li><strong>LLMNR/NBT-NS/DHCPv6</strong> are top internal credential-capture vectors.</li>
+        <li><strong>SMB, WinRM, WMI, DCOM, and RDP</strong> are the main Windows lateral movement protocols.</li>
+        <li>Lock down workstation-to-workstation management ports with Windows Firewall.</li>
+        <li>Monitor Type 3 / Type 10 logons and SMB share events (<strong>5140/5145</strong>).</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why is blocking TCP 445 and TCP 5985 between employee workstations such an effective ransomware defense?</summary><p>Because ransomware operators and worms spread laterally from one breached laptop to other workstations mainly over SMB (445), WMI/RPC (135), and WinRM (5985). Host firewall rules stop workstation-to-workstation lateral movement cold.</p></details>
+      <details class="qa"><summary>Q2: Which three name-resolution/auto-config protocols do tools like Responder and mitm6 abuse on a local LAN?</summary><p><strong>LLMNR</strong> (UDP 5355), <strong>NetBIOS-NS</strong> (UDP 137), and <strong>DHCPv6 / mDNS / WPAD</strong>.</p></details>
+      <details class="qa"><summary>Q3: Which Event ID on an RDP target server records an incoming RDP authentication attempt (including Source IP)?</summary><p><code>TerminalServices-RemoteConnectionManager/Operational</code> Event ID <strong>1149</strong> (and Security Event ID <strong>4624</strong> Logon Type <strong>10</strong> on success).</p></details>
+    </section>
+
+    <section class="ch" id="p5-ntlm-kerberos-flows" data-group="Phase 5: Networking &amp; Protocols" data-title="NTLM &amp; Kerberos Flows Step by Step">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 5 · Networking &amp; Protocols</span>
+          <h2>29. NTLM &amp; Kerberos Authentication Flows Step by Step</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>Windows supports two main network authentication protocols: <strong>NTLM</strong> (the older challenge-response protocol used for workgroups, IP addresses, and fallback) and <strong>Kerberos</strong> (the modern, faster, ticket-based protocol used by Active Directory). Understanding every message exchanged in both protocols explains almost every Windows network attack—including Pass-the-Hash, Responder/Net-NTLMv2 cracking, NTLM Relay, Kerberoasting, and Golden Tickets.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: Secret Riddle vs. Amusement Park Wristband</span>
+        <strong>NTLM</strong> is a security guard at every single ride asking you a random riddle ("Solve Challenge X using your secret password hash!"). You never say your password aloud, just the riddle's answer (<strong>Net-NTLMv2</strong>)—but the guard has to phone the central office (Domain Controller) every time you visit a new ride! <strong>Kerberos</strong> is visiting the main ticket booth (<strong>KDC</strong>) ONCE at the start of the day, proving who you are to get a master day-pass (<strong>TGT</strong>), and then trading that pass for ride-specific tickets (<strong>TGS / Service Ticket</strong>) that each ride verifies instantly offline!
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>Users should NEVER send their plaintext password over the network to every file server they touch (otherwise one compromised file server would steal every user's password). NTLM solves this with challenge-response math; Kerberos improves it with mutual authentication, speed (no DC callback per request), and strong encryption.</p>
+
+      <h3>3. How it works in the background</h3>
+      <h4>A. NTLM Authentication Flow (Domain Mode via Netlogon Pass-Through)</h4>
+      <pre class="ascii">[Client]                               [Target File Server]                 [Domain Controller]
+   |                                            |                                    |
+   |--- 1. NEGOTIATE (I want to use NTLM) -----&gt;|                                    |
+   |&lt;-- 2. CHALLENGE (8-byte random Nonce) -----|                                    |
+   |                                            |                                    |
+   | (Client encrypts Challenge using User's    |                                    |
+   |  NT Hash -&gt; produces Net-NTLMv2 Response)  |                                    |
+   |--- 3. AUTHENTICATE (Net-NTLMv2 Response) -&gt;|                                    |
+   |                                            |--- 4. NetrLogonSamLogon (RPC) ----&gt;|
+   |                                            |       (Checks Challenge+Response   |
+   |                                            |&lt;-- 5. OK + User PAC/SIDs ----------|
+   |&lt;-- 6. Access Granted (or Denied) ----------|</pre>
+      <p><strong>Crucial VAPT Distinction:</strong> What is inside step 3 is a <strong>Net-NTLMv2</strong> response (a one-time challenge-response). You CANNOT use a Net-NTLMv2 response for Pass-the-Hash—you can only <em>crack</em> it offline with Hashcat or <em>relay</em> it live! By contrast, the <strong>NT Hash</strong> extracted from SAM/LSASS/NTDS.dit CAN be used directly in Pass-the-Hash because the attacker uses it to sign step 2's challenge!</p>
+
+      <h4>B. Kerberos Authentication Flow (6 Messages, Ports TCP/UDP 88)</h4>
+      <pre class="ascii">[Client]                               [KDC on Domain Controller]            [Target Server (e.g. SQL/CIFS)]
+   |                                            |                                    |
+   |-- 1. AS-REQ (User + Timestamp encrypted    |                                    |
+   |      with User's NTLM/AES key) -----------&gt;|                                    |
+   |&lt;- 2. AS-REP (TGT encrypted with KRBTGT key |                                    |
+   |      + Session Key encrypted for Client) --|                                    |
+   |                                            |                                    |
+   |-- 3. TGS-REQ (Presents TGT + Target SPN    |                                    |
+   |      e.g. cifs/filesrv.corp.local) -------&gt;|                                    |
+   |&lt;- 4. TGS-REP (Service Ticket encrypted     |                                    |
+   |      with Target Server's key/hash!) ------|                                    |
+   |                                            |                                    |
+   |-- 5. AP-REQ (Presents Service Ticket + Authenticator) -------------------------&gt;|
+   |&lt;- 6. AP-REP (Optional Mutual Auth: Server proves IT also knows its key!) -------|</pre>
+      <p><strong>Why Kerberos is Genius (and Where Attacks Happen):</strong> Inside the TGT (Step 2) sits the <strong>PAC (Privilege Attribute Certificate)</strong> signed by the KDC listing all your group SIDs (e.g., Domain Users or Domain Admins). In Step 4, the Service Ticket is encrypted using the <em>Target Service Account's</em> password key—so ANY domain user who requests a TGS for a service running under a weak password can take Step 4's encrypted ticket offline and crack that service's password (<strong>Kerberoasting</strong>)!</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">View all cached Kerberos TGT and Service Tickets currently in your Windows session.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>klist</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Current LogonId is 0:0x1a4f2c
+Cached Tickets: (2)
+#0&gt; Client: analyst @ CORP.LOCAL
+    Server: krbtgt/CORP.LOCAL @ CORP.LOCAL
+    KerbTicket Encryption Type: AES-256-CTS-HMAC-SHA1-96
+    End Time: 12/7/2026 21:05:11</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Notice <code>krbtgt/CORP.LOCAL</code> is your TGT, and <code>AES-256</code> is strong encryption. If you see <code>RSADSI RC4-HMAC(NT)</code> (<code>0x17</code>), that ticket uses weak RC4 encryption (which Kerberoasters love to request!). Run <code>klist purge</code> to clear cached tickets if testing new group memberships.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Check whether NTLM fallback/auditing is restricted on the host via LSA Registry keys.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0" -ErrorAction SilentlyContinue | Select-Object RestrictSendingNTLMTraffic, AuditReceivingNTLMTraffic</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>RestrictSendingNTLMTraffic AuditReceivingNTLMTraffic
+-------------------------- -------------------------
+                         0                         0</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>0</code> means NTLM is unrestricted. Hardened environments set Audit mode (<code>1</code> or <code>2</code>) before disabling outbound NTLM!</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Forced NTLM Fallback:</strong> Connecting via IP address (<code>\\10.10.10.5\c$</code>) instead of hostname forces Windows to skip Kerberos and use NTLM!</li>
+            <li><strong>NTLM Theft/Relay:</strong> Capturing Step 3 Net-NTLMv2 via Responder or relaying it live to SMB/LDAP/AD CS.</li>
+            <li><strong>Kerberos Attacks:</strong> AS-REP Roasting (Step 1/2), Kerberoasting (Step 3/4), Golden Tickets (forging Step 2 with <code>krbtgt</code> hash), and Silver Tickets (forging Step 4 with a server's hash).</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>On DCs, monitor Security Event ID <strong>4768</strong> (AS-REQ TGT), <strong>4769</strong> (TGS-REQ Service Ticket—watch for RC4 encryption <code>0x17</code>!), and <strong>4776</strong> (NTLM validation).</li>
+            <li>Enable NTLM Auditing (<code>Microsoft-Windows-NTLM/Operational</code>) to hunt legacy apps still using NTLM before blocking it.</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Set <code>LmCompatibilityLevel = 5</code> (Send NTLMv2 response only; refuse LM &amp; NTLM).</li>
+            <li>Enforce SMB/LDAP signing &amp; Channel Binding, use 25+ char passwords or gMSAs for SPN accounts, and restrict NTLM via GPO where possible.</li>
+            <li>Keep clocks synced within 5 minutes (Kerberos requires accurate time to block replay attacks!).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Security Event ID 4768 (DC):</strong> Kerberos TGT requested (records Pre-Auth type &amp; Encryption Type).</li>
+        <li><strong>Security Event ID 4769 (DC):</strong> Kerberos Service Ticket requested (records Service Name &amp; Encryption Type).</li>
+        <li><strong>Security Event ID 4776 (DC):</strong> Computer attempted to validate credentials via NTLM.</li>
+        <li><strong>NTLM Operational Log:</strong> <code>Microsoft-Windows-NTLM/Operational</code> (Event IDs <code>8001–8004</code> audit NTLM traffic).</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "Captured Net-NTLMv2 hashes from Responder can be used in Pass-the-Hash." <strong>Reality:</strong> False! Net-NTLMv2 includes a one-time server Challenge—you must crack it (to get the password) OR relay it live; Pass-the-Hash requires the raw <strong>NT hash</strong> from SAM/LSASS/NTDS.</li>
+        <li><strong>Misconception:</strong> "Active Directory always uses Kerberos." <strong>Reality:</strong> Connecting by IP address (<code>\\192.168.1.10\share</code>) or using a non-domain hostname silently falls back to NTLM!</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><strong>NTLM</strong> uses a 3-way Challenge/Response verified by the DC via Netlogon; vulnerable to relay and cracking if weak.</li>
+        <li><strong>Kerberos</strong> uses KDC-issued <strong>TGTs</strong> (AS-REQ/REP) and <strong>Service Tickets</strong> (TGS-REQ/REP) carrying signed <strong>PAC</strong>s.</li>
+        <li>Use <code>klist</code> to view cached Kerberos tickets and check encryption types (AES vs RC4).</li>
+        <li>IP addresses force NTLM fallback; hostnames/FQDNs with SPNs enable Kerberos.</li>
+        <li>Monitor <strong>4768, 4769, 4776</strong> on DCs and deploy NTLM restrictions + AES encryption.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: Why does accessing \\10.10.10.20\share instead of \\fileserver.corp.local\share disable Kerberos?</summary><p>Kerberos looks up a Service Principal Name (SPN) matching a hostname (like <code>cifs/fileserver.corp.local</code>). Raw IP addresses don't map to standard SPNs, so Windows falls back to NTLM.</p></details>
+      <details class="qa"><summary>Q2: In Kerberos, whose secret key encrypts the Service Ticket returned in TGS-REP (Step 4)?</summary><p>The <strong>target service account's</strong> (or computer account's) secret key/hash—which allows the target server to decrypt the ticket offline without contacting the DC, and is why weak service account passwords can be Kerberoasted.</p></details>
+      <details class="qa"><summary>Q3: What is the difference between a Net-NTLMv2 hash and an NT hash?</summary><p>An <strong>NT hash</strong> is the stored static hash of a user's password (usable in Pass-the-Hash). A <strong>Net-NTLMv2 hash</strong> is a single-session Challenge+Response captured off the wire (must be cracked or relayed live).</p></details>
+    </section>
+
+    <section class="ch" id="p5-net-commands" data-group="Phase 5: Networking &amp; Protocols" data-title="Windows Networking Commands">
+      <div class="ch-header">
+        <div>
+          <span class="ch-group-badge">Phase 5 · Networking &amp; Protocols</span>
+          <h2>30. Essential Windows Networking Commands</h2>
+        </div>
+      </div>
+
+      <h3>1. What is it?</h3>
+      <p>When you land on a Windows host during VAPT or investigate an alert as a defender, you need to quickly map out IP addresses, subnets, internal routes, active connections, listening ports, DNS cache, neighbor MAC addresses, and port reachability. Windows ships with fast built-in CLI tools for every layer of networking: <code>ipconfig</code>, <code>netstat</code>, <code>nslookup</code>, <code>arp</code>, <code>route</code>, <code>nbtstat</code>, and PowerShell's <code>Test-NetConnection</code>.</p>
+      <div class="note analogy">
+        <span class="note-title">Real-Life Analogy: A Detective's Street Map &amp; Phone Logs</span>
+        <code>ipconfig</code> tells you your own apartment address and Wi-Fi DNS server; <code>route</code> shows which highways lead to other neighborhoods (subnets to pivot into!); <code>arp</code> shows which neighbors are physically on your hallway floor right now; <code>netstat</code> lists every phone call currently open; and <code>Test-NetConnection</code> knocks on a remote door to see if a port is open.
+      </div>
+
+      <h3>2. Why does it exist?</h3>
+      <p>You rarely have Wireshark or Nmap pre-installed on a corporate endpoint or VAPT target. Built-in networking commands let both defenders and authorized testers diagnose connectivity and map internal networks cleanly using native binaries.</p>
+
+      <h3>3. How it works in the background</h3>
+      <p>These tools query the Windows TCP/IP stack (<code>tcpip.sys</code>), the DNS Client service cache (<code>dnscache</code>), the NetBIOS over TCP/IP driver (<code>netbt.sys</code>), and the WinSock / IP Helper API (<code>iphlpapi.dll</code>).</p>
+
+      <h3>4. Commands to try</h3>
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">ipconfig: Check all NICs, DNS suffixes, DHCP/DNS servers, and local cached DNS history.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>ipconfig /all &amp; ipconfig /displaydns | findstr "Record Name"</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>   Connection-specific DNS Suffix  . : corp.local
+   IPv4 Address. . . . . . . . . . . : 10.10.20.45(Preferred)
+   DNS Servers . . . . . . . . . . . : 10.10.20.10
+   Record Name . . . . . : dc01.corp.local</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Multiple NICs (dual-homed host bridging two subnets!), DNS servers (usually Domain Controllers!), and recently visited domains/C2 hosts inside <code>/displaydns</code>!</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">arp &amp; route: Discover live neighboring hosts on the LAN and internal network routing paths.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>arp -a &amp; route print -4</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>Interface: 10.10.20.45 --- 0x5
+  Internet Address      Physical Address      Type
+  10.10.20.1            00-50-56-c0-00-08     dynamic
+  10.10.20.10           00-50-56-9a-11-22     dynamic</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> In <code>arp -a</code>, spot neighboring servers AND check for duplicate MAC addresses pointing to two IPs (classic ARP spoofing indicator!). In <code>route print</code>, look for extra internal corporate subnets (<code>172.16.x.x</code>, <code>192.168.x.x</code>) reachable through secondary gateways or VPNs.</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell cmd-shell">CMD</span><span class="cmd-desc">netstat, nslookup &amp; nbtstat: Inspect active sockets, query DNS records, and check NetBIOS names/cache.</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>netstat -ano &amp; nslookup -type=any corp.local &amp; nbtstat -n</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>  TCP    10.10.20.45:51234      10.10.20.10:445        ESTABLISHED     4
+Name:    corp.local
+Address: 10.10.20.10</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> Unexpected <code>ESTABLISHED</code> outbound connections in <code>netstat -ano</code> (check the PID!), and in <code>nbtstat -c</code>/<code>-n</code> check cached NetBIOS names or whether NetBIOS is enabled (attack surface!).</div>
+      </div>
+
+      <div class="cmd">
+        <div class="cmd-head">
+          <div class="cmd-meta"><span class="shell ps-shell">PowerShell</span><span class="cmd-desc">Test-NetConnection: Built-in PowerShell port scanner / reachability tester (replaces telnet).</span></div>
+          <button class="copy-btn">Copy</button>
+        </div>
+        <pre><code>Test-NetConnection -ComputerName 10.10.20.10 -Port 445</code></pre>
+        <div class="cmd-out"><span class="cmd-out-label">Sample Output</span><pre>ComputerName     : 10.10.20.10
+RemotePort       : 445
+InterfaceAlias   : Ethernet0
+SourceAddress    : 10.10.20.45
+TcpTestSucceeded : True</pre></div>
+        <div class="cmd-watch"><strong>What to look for:</strong> <code>TcpTestSucceeded : True</code> confirms TCP port reachability cleanly without needing external tools.</div>
+      </div>
+
+      <h3>5. Security view: Attack, Detect, Harden</h3>
+      <div class="sec-grid">
+        <div class="sec-card attack">
+          <h4>How Attackers Abuse It</h4>
+          <ul>
+            <li><strong>Internal Pivot Discovery:</strong> Using <code>ipconfig /all</code>, <code>route print</code>, and <code>arp -a</code> to discover hidden subnets and dual-homed jump servers without noisy scanning.</li>
+            <li><strong>Living-off-the-Land Port Sweeps:</strong> Looping <code>Test-NetConnection</code> or .NET <code>TcpClient</code> across a <code>/24</code> subnet to map open 445/3389/5985 ports.</li>
+          </ul>
+        </div>
+        <div class="sec-card detect">
+          <h4>How Defenders Detect It</h4>
+          <ul>
+            <li>Monitor Sysmon Event ID <strong>3</strong> (Network Connection) and Event ID <strong>22</strong> (DNS Query) to see every connection and DNS lookup per process.</li>
+            <li>Alert on bursts of recon tools (<code>arp -a</code>, <code>netstat</code>, <code>route print</code>, <code>ipconfig /all</code>) executed consecutively from a user shell (Event <strong>4688</strong> / Sysmon <strong>1</strong>).</li>
+          </ul>
+        </div>
+        <div class="sec-card harden">
+          <h4>How to Harden It</h4>
+          <ul>
+            <li>Segment networks with VLANs and host firewalls so workstations cannot probe server management ports directly.</li>
+            <li>Disable NetBIOS (<code>nbtstat</code>) via DHCP/WMI and enable Dynamic ARP Inspection (DAI) on switches.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>6. Event logs &amp; artifacts</h3>
+      <ul>
+        <li><strong>Sysmon Event ID 3:</strong> Network connection initiated (Process, Source/Dest IP &amp; Port).</li>
+        <li><strong>Sysmon Event ID 22:</strong> DNSEvent (Process, QueryName, QueryResults)—captures queries even if <code>ipconfig /displaydns</code> is flushed!</li>
+        <li><strong>Security Event ID 5156 / 5157:</strong> WFP network connection allowed/blocked.</li>
+      </ul>
+
+      <h3>7. Common mistakes and misconceptions</h3>
+      <ul>
+        <li><strong>Misconception:</strong> "<code>ipconfig /displaydns</code> shows every website visited this week." <strong>Reality:</strong> It only shows unexpired cached records (TTL-based) and clears on reboot or <code>ipconfig /flushdns</code>; defenders need <strong>Sysmon 22</strong> or DNS server logs for history.</li>
+        <li><strong>Misconception:</strong> "<code>netstat -ano</code> shows the executable name directly." <strong>Reality:</strong> <code>-ano</code> shows the PID; add <code>-b</code> (requires Admin: <code>netstat -abno</code>) or look up the PID in <code>tasklist</code> / <code>Get-Process</code>.</li>
+      </ul>
+
+      <h3>8. Quick summary</h3>
+      <ul>
+        <li><code>ipconfig /all</code> &amp; <code>/displaydns</code> reveal NICs, DNS servers (often DCs), dual-homed subnets, and cached domains.</li>
+        <li><code>arp -a</code> shows local LAN neighbors; duplicate MACs indicate ARP spoofing.</li>
+        <li><code>route print</code> reveals internal routing tables and pivot subnets.</li>
+        <li><code>netstat -ano</code> &amp; <code>Get-NetTCPConnection</code> show listening ports and active sockets with PIDs.</li>
+        <li><code>Test-NetConnection</code> checks specific TCP ports natively in PowerShell.</li>
+      </ul>
+
+      <h3>9. Practice questions</h3>
+      <details class="qa"><summary>Q1: You run "arp -a" on a corporate Windows workstation and notice two different IPs—10.10.20.1 (gateway) and 10.10.20.88—share the exact same MAC address. What might be happening?</summary><p>Potential <strong>ARP spoofing / Man-in-the-Middle</strong> attack by host <code>.88</code> impersonating the default gateway (unless it is a legitimate cluster/HA virtual IP).</p></details>
+      <details class="qa"><summary>Q2: How can you test if port 5985 (WinRM) is open on 10.10.20.15 using only built-in PowerShell?</summary><p>Run <code>Test-NetConnection -ComputerName 10.10.20.15 -Port 5985</code> and check if <code>TcpTestSucceeded</code> is <code>True</code>.</p></details>
+      <details class="qa"><summary>Q3: Which command shows the DNS cache right now, and which Sysmon Event ID records DNS queries permanently?</summary><p><code>ipconfig /displaydns</code> shows the live cache; <strong>Sysmon Event ID 22</strong> logs DNS queries permanently with the originating process.</p></details>
+    </section>
+
 <!-- CHAPTERS_END -->
 
   </main>
