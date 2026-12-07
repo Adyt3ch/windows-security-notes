@@ -24,7 +24,7 @@
     --purple: #bc8cff;
     --purple-soft: rgba(188, 140, 255, 0.14);
     --code-bg: #090d13;
-    --sidebar-w: 300px;
+    --sidebar-w: 320px;
     --header-h: 58px;
     color-scheme: dark;
   }
@@ -179,42 +179,190 @@
     background: var(--surface);
     border-right: 1px solid var(--border);
     overflow-y: auto;
-    padding: 0.9rem 0.75rem 2rem;
+    padding: 0 0 2.5rem;
     z-index: 150;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-track { background: transparent; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  .sidebar::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  .sb-top {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0.8rem 0.9rem 0.7rem;
+    margin-bottom: 0.55rem;
+  }
+  .sb-progress-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.76rem;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+    font-weight: 600;
+  }
+  .sb-progress-row strong { color: var(--fg-bright); }
+  .sb-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    margin-bottom: 0.65rem;
+  }
+  .sb-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--green));
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+  .sb-controls {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .sb-ctl-btn {
+    flex: 1;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.73rem;
+    font-weight: 600;
+    padding: 0.28rem 0.4rem;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .sb-ctl-btn:hover, .sb-ctl-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
   }
 
-  .nav-group { margin-bottom: 0.9rem; }
-  .nav-group-title {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    font-weight: 700;
-    padding: 0.35rem 0.5rem;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 0.35rem;
+  .nav-group { margin: 0 0.65rem 0.55rem; }
+  .nav-group-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0.48rem 0.6rem;
+    cursor: pointer;
+    text-align: left;
+    color: var(--fg-bright);
+    transition: border-color 0.15s ease, background 0.15s ease;
   }
+  .nav-group-btn:hover { border-color: var(--accent); }
+  .nav-group-left {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+  .phase-pill {
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 0.1rem 0.42rem;
+    border-radius: 5px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .nav-group-name {
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-group-right {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+  .phase-count {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .phase-count.all-done { color: var(--green); }
+  .nav-chev {
+    font-size: 0.75rem;
+    color: var(--muted);
+    transition: transform 0.2s ease;
+    display: inline-block;
+  }
+  .nav-group.collapsed .nav-chev { transform: rotate(-90deg); }
+  .nav-items {
+    padding: 0.35rem 0 0.15rem 0.25rem;
+    margin-left: 0.45rem;
+    border-left: 1px solid var(--border);
+  }
+  .nav-group.collapsed .nav-items { display: none; }
 
   .nav-link {
     display: flex;
-    align-items: flex-start;
-    gap: 0.45rem;
-    padding: 0.36rem 0.55rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.42rem 0.55rem;
     border-radius: 6px;
     color: var(--fg);
     text-decoration: none;
-    font-size: 0.83rem;
-    line-height: 1.35;
-    margin-bottom: 0.15rem;
+    font-size: 0.81rem;
+    line-height: 1.32;
+    margin: 0.12rem 0 0.12rem 0.3rem;
+    transition: background 0.14s ease, color 0.14s ease;
   }
   .nav-link:hover { background: var(--surface-2); color: var(--fg-bright); }
-  .nav-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .nav-link.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
   .nav-link.hidden { display: none; }
   .nav-check {
-    font-size: 0.75rem;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    font-weight: 800;
+    flex-shrink: 0;
+    color: transparent;
+  }
+  .nav-link.is-done .nav-check {
+    background: var(--green-soft);
+    border-color: var(--green);
     color: var(--green);
-    min-width: 14px;
-    margin-top: 2px;
+  }
+  .nav-num {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    min-width: 18px;
+    flex-shrink: 0;
+  }
+  .nav-link.active .nav-num { color: var(--accent); }
+  .nav-title-txt {
+    min-width: 0;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
   }
 
   /* Main Content */
@@ -495,18 +643,52 @@
     line-height: 1;
   }
 
-  /* ASCII Diagrams */
-  pre.ascii {
+  /* Visual SVG Diagrams */
+  .diagram-card {
     background: var(--code-bg);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.95rem 1.1rem;
-    overflow-x: auto;
-    font-size: 0.82rem;
-    line-height: 1.45;
-    color: var(--fg-bright);
-    margin: 0.85rem 0;
+    border-radius: 10px;
+    margin: 0.95rem 0;
+    overflow: hidden;
   }
+  .diagram-cap {
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 0.45rem 0.9rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .diagram-wrap {
+    padding: 0.85rem;
+    overflow-x: auto;
+  }
+  .diagram-wrap svg {
+    width: 100%;
+    min-width: 580px;
+    height: auto;
+    display: block;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .svg-box { fill: var(--surface); stroke: var(--border); stroke-width: 1.4; }
+  .svg-box-2 { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.4; }
+  .svg-zone-blue { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; }
+  .svg-zone-purple { fill: var(--purple-soft); stroke: var(--purple); stroke-width: 1.6; }
+  .svg-zone-green { fill: var(--green-soft); stroke: var(--green); stroke-width: 1.6; }
+  .svg-zone-amber { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.6; }
+  .svg-zone-red { fill: var(--red-soft); stroke: var(--red); stroke-width: 1.6; }
+  .svg-title { fill: var(--fg-bright); font-size: 13px; font-weight: 700; }
+  .svg-label { fill: var(--fg); font-size: 11.8px; font-weight: 500; }
+  .svg-sub { fill: var(--muted); font-size: 10.8px; }
+  .svg-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .svg-line { stroke: var(--accent); stroke-width: 2; fill: none; }
+  .svg-line-green { stroke: var(--green); stroke-width: 2; fill: none; }
+  .svg-line-amber { stroke: var(--amber); stroke-width: 2; fill: none; }
+  .svg-line-red { stroke: var(--red); stroke-width: 2; fill: none; }
+  .svg-line-purple { stroke: var(--purple); stroke-width: 2; fill: none; }
+  .svg-dash { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
 
   /* Security Cards */
   .sec-grid {
@@ -623,25 +805,38 @@
       <h3>3. How it works in the background</h3>
       <p>Modern CPUs enforce hardware privilege levels called <strong>protection rings</strong>. Windows uses two rings: <strong>Ring 3</strong> for User Mode and <strong>Ring 0</strong> for Kernel Mode. Most modern PCs run <strong>64-bit (x64 / AMD64)</strong> Windows, which can address huge amounts of RAM and includes extra hardware security features like PatchGuard (Kernel Patch Protection, which stops anyone from modifying the running kernel). To keep old 32-bit apps working on 64-bit Windows, Microsoft created <strong>WOW64</strong> (Windows 32-bit on Windows 64-bit), a translation layer that redirects 32-bit apps to <code>C:\Windows\SysWOW64</code> instead of <code>C:\Windows\System32</code>.</p>
 
-      <pre class="ascii">+------------------------------------------------------------------------+
-|  USER MODE (Ring 3) - Isolated per process, own private virtual memory |
-|                                                                        |
-|  [notepad.exe]     [chrome.exe]     [services.exe]    [lsass.exe]      |
-|        |                 |                |                 |          |
-|        +--------+--------+----------------+-----------------+          |
-|                 v                                                      |
-|    Win32 APIs (kernel32.dll, user32.dll, advapi32.dll)                 |
-|                 |                                                      |
-|                 v                                                      |
-|    Native API (ntdll.dll) ---> executes CPU "syscall" instruction      |
-+=================|======================================================+
-                  |  Mode Transition (Ring 3 -> Ring 0)
-+=================v======================================================+
-|  KERNEL MODE (Ring 0) - Shared memory space, full hardware access      |
-|                                                                        |
-|  Executive &amp; Kernel (ntoskrnl.exe)  |  Hardware Abstraction (hal.dll)  |
-|  Win32k Graphics (win32k.sys)       |  File/Net/AV Drivers (*.sys)     |
-+------------------------------------------------------------------------+</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Architecture Diagram · User Mode (Ring 3) vs. Kernel Mode (Ring 0)</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 310" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="10" y="10" width="740" height="165" rx="10" class="svg-zone-blue"/>
+            <text x="26" y="33" class="svg-title">USER MODE (Ring 3) — Isolated Virtual Memory per Process</text>
+            <rect x="26" y="48" width="155" height="36" rx="6" class="svg-box"/><text x="103" y="70" text-anchor="middle" class="svg-label svg-mono">notepad.exe</text>
+            <rect x="205" y="48" width="155" height="36" rx="6" class="svg-box"/><text x="282" y="70" text-anchor="middle" class="svg-label svg-mono">chrome.exe</text>
+            <rect x="385" y="48" width="155" height="36" rx="6" class="svg-box"/><text x="462" y="70" text-anchor="middle" class="svg-label svg-mono">services.exe</text>
+            <rect x="565" y="48" width="165" height="36" rx="6" class="svg-box"/><text x="647" y="70" text-anchor="middle" class="svg-label svg-mono">lsass.exe</text>
+            <path d="M103,84 V98 H647 V84 M380,98 V108" class="svg-line" marker-end="url(#arr1)"/>
+            <rect x="90" y="110" width="280" height="48" rx="7" class="svg-box-2"/>
+            <text x="230" y="130" text-anchor="middle" class="svg-title">Win32 APIs</text>
+            <text x="230" y="147" text-anchor="middle" class="svg-sub svg-mono">kernel32.dll · user32.dll · advapi32.dll</text>
+            <path d="M370,134 H412" class="svg-line" marker-end="url(#arr1)"/>
+            <rect x="415" y="110" width="270" height="48" rx="7" class="svg-box-2"/>
+            <text x="550" y="130" text-anchor="middle" class="svg-title">Native API (ntdll.dll)</text>
+            <text x="550" y="147" text-anchor="middle" class="svg-sub">Prepares SSN &amp; runs CPU syscall</text>
+            <line x1="10" y1="194" x2="750" y2="194" class="svg-dash"/>
+            <rect x="260" y="182" width="240" height="24" rx="12" class="svg-zone-amber"/>
+            <text x="380" y="198" text-anchor="middle" class="svg-title">Ring 3 &rarr; Ring 0 Syscall Boundary</text>
+            <path d="M550,158 V208" class="svg-line" marker-end="url(#arr1)"/>
+            <rect x="10" y="212" width="740" height="88" rx="10" class="svg-zone-purple"/>
+            <text x="26" y="235" class="svg-title">KERNEL MODE (Ring 0) — Shared System Space &amp; Hardware Access</text>
+            <rect x="26" y="248" width="170" height="40" rx="6" class="svg-box"/><text x="111" y="266" text-anchor="middle" class="svg-title">ntoskrnl.exe</text><text x="111" y="281" text-anchor="middle" class="svg-sub">Executive &amp; Kernel</text>
+            <rect x="208" y="248" width="165" height="40" rx="6" class="svg-box"/><text x="290" y="266" text-anchor="middle" class="svg-title">hal.dll</text><text x="290" y="281" text-anchor="middle" class="svg-sub">Hardware Abstraction</text>
+            <rect x="385" y="248" width="165" height="40" rx="6" class="svg-box"/><text x="467" y="266" text-anchor="middle" class="svg-title">win32k.sys</text><text x="467" y="281" text-anchor="middle" class="svg-sub">Graphics &amp; Windowing</text>
+            <rect x="562" y="248" width="168" height="40" rx="6" class="svg-box"/><text x="646" y="266" text-anchor="middle" class="svg-title">Drivers (*.sys)</text><text x="646" y="281" text-anchor="middle" class="svg-sub">File, Net &amp; AV Filters</text>
+          </svg>
+        </div>
+      </figure>
 
       <div class="flow">
         <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>App Requests Action</strong><span>A User Mode program calls a friendly Win32 API like <code>CreateFileW</code> inside <code>kernel32.dll</code>.</span></div></div>
@@ -774,14 +969,21 @@ storvsc      storvsc                Kernel        Manual     Stopped</pre></div>
         <li><strong>Volume Shadow Copies (VSS):</strong> Managed by the Volume Shadow Copy Service, snapshots live in the protected <code>System Volume Information</code> folder and let Windows restore previous versions of files—including locked files like <code>SAM</code> and <code>NTDS.dit</code> if an attacker has admin rights.</li>
       </ul>
 
-      <pre class="ascii">MFT Record #4821 (report.txt)
-+-------------------------------------------------------------------+
-| $STANDARD_INFORMATION : Timestamps (Created, Modified, Accessed)  |
-| $FILE_NAME            : "report.txt", Parent Folder MFT Reference |
-| $SECURITY_DESCRIPTOR  : Owner + DACL (Who can Read/Write/Execute) |
-| $DATA (unnamed)       : "Quarterly sales..." (Visible in Explorer)|
-| $DATA ("Zone.Identifier"): "[ZoneTransfer]\nZoneId=3" (Hidden ADS)|
-+-------------------------------------------------------------------+</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">NTFS Anatomy · Inside MFT Record #4821 (report.txt)</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 740 245" xmlns="http://www.w3.org/2000/svg">
+            <rect x="15" y="10" width="710" height="225" rx="10" class="svg-box-2"/>
+            <rect x="15" y="10" width="710" height="36" rx="10" class="svg-zone-blue"/>
+            <text x="32" y="33" class="svg-title">MFT Record #4821 — report.txt (1,024-byte Entry in $MFT)</text>
+            <rect x="30" y="58" width="680" height="30" rx="6" class="svg-box"/><text x="45" y="77" class="svg-title svg-mono">$STANDARD_INFORMATION</text><text x="275" y="77" class="svg-label">Created, Modified, MFT-Changed &amp; Accessed timestamps (MACB)</text>
+            <rect x="30" y="93" width="680" height="30" rx="6" class="svg-box"/><text x="45" y="112" class="svg-title svg-mono">$FILE_NAME</text><text x="275" y="112" class="svg-label">"report.txt" + Parent Folder MFT Reference + Secondary Timestamps</text>
+            <rect x="30" y="128" width="680" height="30" rx="6" class="svg-zone-green"/><text x="45" y="147" class="svg-title svg-mono">$SECURITY_DESCRIPTOR</text><text x="275" y="147" class="svg-label">File Owner SID + DACL (Allow/Deny ACEs) + SACL Audit Rules</text>
+            <rect x="30" y="163" width="680" height="30" rx="6" class="svg-box"/><text x="45" y="182" class="svg-title svg-mono">$DATA (Unnamed Default)</text><text x="275" y="182" class="svg-label">"Quarterly sales..." — Visible file content &amp; reported size in Explorer</text>
+            <rect x="30" y="198" width="680" height="30" rx="6" class="svg-zone-amber"/><text x="45" y="217" class="svg-title svg-mono">$DATA ("Zone.Identifier")</text><text x="275" y="217" class="svg-label">Hidden Alternate Data Stream (ADS): "[ZoneTransfer] ZoneId=3"</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -1083,16 +1285,42 @@ BUILTIN\Users             ReadKey</pre></div>
 
       <h3>3. How it works in the background</h3>
       <p>A standard Windows SID looks like: <code>S-1-5-21-3623811015-3361044348-30300820-1001</code>. Each part means something specific:</p>
-      <pre class="ascii">S  -  1  -  5  -  21-3623811015-3361044348-30300820  -  1001
-|     |     |     \_______________________________/      |
-|     |     |                     |                      +-- RID (Relative ID):
-|     |     |                     |                          500 = Built-in Admin
-|     |     |                     |                          501 = Guest
-|     |     |                     |                          1000+ = Regular users/groups
-|     |     |                     +-- Machine or Domain Identifier
-|     |     +-- Identifier Authority (5 = NT Authority)
-|     +-- Revision (always 1)
-+-- Literal "S" (Security Identifier)</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Identity Structure · Breakdown of a Windows Security Identifier (SID)</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 205" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="20" y="18" width="52" height="44" rx="7" class="svg-zone-blue"/><text x="46" y="45" text-anchor="middle" class="svg-title svg-mono">S</text>
+            <text x="82" y="45" text-anchor="middle" class="svg-title">-</text>
+            <rect x="92" y="18" width="52" height="44" rx="7" class="svg-zone-blue"/><text x="118" y="45" text-anchor="middle" class="svg-title svg-mono">1</text>
+            <text x="154" y="45" text-anchor="middle" class="svg-title">-</text>
+            <rect x="164" y="18" width="52" height="44" rx="7" class="svg-zone-purple"/><text x="190" y="45" text-anchor="middle" class="svg-title svg-mono">5</text>
+            <text x="226" y="45" text-anchor="middle" class="svg-title">-</text>
+            <rect x="236" y="18" width="380" height="44" rx="7" class="svg-box-2"/><text x="426" y="45" text-anchor="middle" class="svg-title svg-mono">21-3623811015-3361044348-30300820</text>
+            <text x="626" y="45" text-anchor="middle" class="svg-title">-</text>
+            <rect x="636" y="18" width="104" height="44" rx="7" class="svg-zone-amber"/><text x="688" y="45" text-anchor="middle" class="svg-title svg-mono">1001</text>
+
+            <path d="M46,62 V142" class="svg-line" marker-end="url(#arr3)"/>
+            <rect x="12" y="145" width="90" height="44" rx="6" class="svg-box"/><text x="57" y="164" text-anchor="middle" class="svg-title">Prefix "S"</text><text x="57" y="179" text-anchor="middle" class="svg-sub">Marks a SID</text>
+
+            <path d="M118,62 V96" class="svg-line" marker-end="url(#arr3)"/>
+            <rect x="85" y="99" width="90" height="40" rx="6" class="svg-box"/><text x="130" y="116" text-anchor="middle" class="svg-title">Revision</text><text x="130" y="131" text-anchor="middle" class="svg-sub">Always 1</text>
+
+            <path d="M190,62 V142" class="svg-line-purple" marker-end="url(#arr3)"/>
+            <rect x="150" y="145" width="135" height="44" rx="6" class="svg-box"/><text x="217" y="164" text-anchor="middle" class="svg-title">Authority (5)</text><text x="217" y="179" text-anchor="middle" class="svg-sub">NT Authority</text>
+
+            <path d="M426,62 V96" class="svg-line" marker-end="url(#arr3)"/>
+            <rect x="305" y="99" width="242" height="40" rx="6" class="svg-box"/><text x="426" y="116" text-anchor="middle" class="svg-title">Domain / Machine Identifier</text><text x="426" y="131" text-anchor="middle" class="svg-sub">Unique per PC or AD Domain</text>
+
+            <path d="M688,62 V96" class="svg-line-amber" marker-end="url(#arr3)"/>
+            <rect x="570" y="99" width="175" height="86" rx="6" class="svg-zone-amber"/>
+            <text x="657" y="118" text-anchor="middle" class="svg-title">RID (Relative ID)</text>
+            <text x="657" y="136" text-anchor="middle" class="svg-label svg-mono">500 = Built-in Admin</text>
+            <text x="657" y="153" text-anchor="middle" class="svg-label svg-mono">501 = Guest</text>
+            <text x="657" y="170" text-anchor="middle" class="svg-label svg-mono">1000+ = Users/Groups</text>
+          </svg>
+        </div>
+      </figure>
 
       <div class="tbl-wrap">
         <table class="tbl">
@@ -1256,13 +1484,28 @@ Guest                False                     S-1-5-21-...-501</pre></div>
         </table>
       </div>
 
-      <pre class="ascii">WMI Permanent Event Subscription (Fileless Persistence Flow)
-[__EventFilter] (Trigger: e.g., OS uptime hits 300s)
-       |
-       +---- linked via [__FilterToConsumerBinding] ----+
-                                                        v
-                                        [CommandLineEventConsumer]
-                                        (Runs payload silently as SYSTEM)</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">WMI Persistence · Permanent Event Subscription Flow (root\subscription)</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 740 135" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="15" y="25" width="205" height="82" rx="8" class="svg-zone-blue"/>
+            <text x="117" y="50" text-anchor="middle" class="svg-title svg-mono">__EventFilter</text>
+            <text x="117" y="70" text-anchor="middle" class="svg-label">Trigger Condition (WQL)</text>
+            <text x="117" y="88" text-anchor="middle" class="svg-sub">e.g. OS Uptime hits 300s</text>
+            <path d="M220,66 H258" class="svg-line" marker-end="url(#arr4)"/>
+            <rect x="262" y="25" width="215" height="82" rx="8" class="svg-zone-amber"/>
+            <text x="369" y="50" text-anchor="middle" class="svg-title svg-mono">__FilterToConsumerBinding</text>
+            <text x="369" y="70" text-anchor="middle" class="svg-label">Links Trigger to Action</text>
+            <text x="369" y="88" text-anchor="middle" class="svg-sub">Stored in CIM Repository</text>
+            <path d="M477,66 H515" class="svg-line" marker-end="url(#arr4)"/>
+            <rect x="519" y="25" width="206" height="82" rx="8" class="svg-zone-red"/>
+            <text x="622" y="50" text-anchor="middle" class="svg-title svg-mono">CommandLineEventConsumer</text>
+            <text x="622" y="70" text-anchor="middle" class="svg-label">Executes Payload</text>
+            <text x="622" y="88" text-anchor="middle" class="svg-sub">Runs silently as SYSTEM</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -1820,19 +2063,33 @@ C:\Windows\System32\whoami.exe</pre></div>
         <div class="flow-step"><div class="flow-num">6</div><div class="flow-body"><strong>6. Relocations, TLS Callbacks &amp; Entry Point</strong><span>If ASLR moved the binary in memory, the loader fixes addresses (relocations), runs any <strong>TLS (Thread Local Storage) callbacks</strong> (code that runs BEFORE <code>main()</code>!), and finally jumps to the PE <strong>AddressOfEntryPoint</strong> to show the app window.</span></div></div>
       </div>
 
-      <pre class="ascii">[Double-Click .lnk] --&gt; explorer.exe --&gt; ShellExecuteExW (SmartScreen / UAC check)
-                                                |
-                                                v
-                                         CreateProcessW (kernel32.dll)
-                                                |
-                                                v
-                                         NtCreateUserProcess (ntdll.dll) --[syscall]--&gt; ntoskrnl.exe
-                                                                                         | (Builds EPROCESS,
-                                                                                         |  copies Token,
-                                                                                         |  notifies csrss.exe)
-                                                +----------------------------------------+
-                                                v
- [App Window Opens] &lt;-- EntryPoint (main) &lt;-- TLS Callbacks &lt;-- IAT + DLL Loader (ntdll.dll)</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Execution Pipeline · Double-Clicking an Icon from Shell to Entry Point</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 270" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="16" width="150" height="58" rx="8" class="svg-zone-blue"/><text x="89" y="40" text-anchor="middle" class="svg-title">1. Double-Click</text><text x="89" y="58" text-anchor="middle" class="svg-sub">explorer.exe (.lnk)</text>
+            <path d="M164,45 H192" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="195" y="16" width="175" height="58" rx="8" class="svg-box-2"/><text x="282" y="40" text-anchor="middle" class="svg-title">2. ShellExecuteExW</text><text x="282" y="58" text-anchor="middle" class="svg-sub">SmartScreen / MotW / UAC</text>
+            <path d="M370,45 H398" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="401" y="16" width="165" height="58" rx="8" class="svg-box-2"/><text x="483" y="40" text-anchor="middle" class="svg-title">3. CreateProcessW</text><text x="483" y="58" text-anchor="middle" class="svg-sub">kernel32.dll</text>
+            <path d="M566,45 H594" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="597" y="16" width="149" height="58" rx="8" class="svg-zone-amber"/><text x="671" y="40" text-anchor="middle" class="svg-title">4. ntdll.dll</text><text x="671" y="58" text-anchor="middle" class="svg-sub">NtCreateUserProcess</text>
+
+            <path d="M671,74 V112" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="14" y="116" width="732" height="62" rx="8" class="svg-zone-purple"/>
+            <text x="380" y="140" text-anchor="middle" class="svg-title">5. Kernel Mode (ntoskrnl.exe via syscall)</text>
+            <text x="380" y="160" text-anchor="middle" class="svg-label">Creates EPROCESS &amp; ETHREAD · Assigns Access Token · Links Session · Notifies csrss.exe</text>
+
+            <path d="M100,178 V202" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="14" y="205" width="225" height="54" rx="8" class="svg-box-2"/><text x="126" y="228" text-anchor="middle" class="svg-title">6. LdrInitializeThunk</text><text x="126" y="246" text-anchor="middle" class="svg-sub">Maps IAT DLLs (Search Order)</text>
+            <path d="M239,232 H269" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="272" y="205" width="215" height="54" rx="8" class="svg-zone-red"/><text x="379" y="228" text-anchor="middle" class="svg-title">7. TLS Callbacks</text><text x="379" y="246" text-anchor="middle" class="svg-sub">Runs BEFORE main()!</text>
+            <path d="M487,232 H517" class="svg-line" marker-end="url(#arr5)"/>
+            <rect x="520" y="205" width="226" height="54" rx="8" class="svg-zone-green"/><text x="633" y="228" text-anchor="middle" class="svg-title">8. Entry Point (main)</text><text x="633" y="246" text-anchor="middle" class="svg-sub">Application window opens</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -1963,19 +2220,31 @@ KERNELBASE.dll  C:\Windows\System32\KERNELBASE.dll</pre></div>
         <div class="flow-step"><div class="flow-num">6</div><div class="flow-body"><strong>6. Userinit.exe &rarr; Explorer.exe &amp; Startup Apps</strong><span>Winlogon reads <code>HKLM\...\Winlogon\Userinit</code> (runs <code>userinit.exe</code> with your new token). <code>userinit.exe</code> launches the shell defined in <code>Winlogon\Shell</code> (<code>explorer.exe</code>), which then starts your <code>Run</code> keys and Startup folder programs, then exits.</span></div></div>
       </div>
 
-      <pre class="ascii">[User types password in LogonUI.exe]
-         |
-         v
-   [winlogon.exe] ---ALPC---&gt; [lsass.exe]
-                                  |-- Local user? --&gt; Msv1_0.dll --&gt; checks SAM hive
-                                  |-- Domain user? -&gt; Kerberos.dll -&gt; talks to Domain Controller
-                                  v
-                       Creates Primary Access Token
-                                  |
-                                  v
-   [winlogon.exe] &lt;---------------+
-         |-- Loads C:\Users\&lt;User&gt;\NTUSER.DAT into HKCU
-         |-- Launches userinit.exe --&gt; starts explorer.exe --&gt; runs HKLM/HKCU Run keys</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Authentication Flow · Interactive Windows Logon Pipeline</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="18" width="165" height="58" rx="8" class="svg-zone-blue"/><text x="96" y="42" text-anchor="middle" class="svg-title">LogonUI.exe</text><text x="96" y="59" text-anchor="middle" class="svg-sub">Credential Providers</text>
+            <path d="M179,47 H215" class="svg-line" marker-end="url(#arr6)"/>
+            <rect x="218" y="18" width="165" height="58" rx="8" class="svg-box-2"/><text x="300" y="42" text-anchor="middle" class="svg-title">winlogon.exe</text><text x="300" y="59" text-anchor="middle" class="svg-sub">Secure Desktop (SAS)</text>
+            <path d="M383,47 H425" class="svg-line" marker-end="url(#arr6)"/><text x="404" y="38" text-anchor="middle" class="svg-sub">ALPC</text>
+            <rect x="428" y="18" width="318" height="122" rx="9" class="svg-zone-purple"/>
+            <text x="587" y="41" text-anchor="middle" class="svg-title">lsass.exe (Session 0 Auth Engine)</text>
+            <rect x="444" y="52" width="136" height="36" rx="6" class="svg-box"/><text x="512" y="68" text-anchor="middle" class="svg-title">Msv1_0.dll</text><text x="512" y="82" text-anchor="middle" class="svg-sub">Local SAM Check</text>
+            <rect x="594" y="52" width="136" height="36" rx="6" class="svg-box"/><text x="662" y="68" text-anchor="middle" class="svg-title">Kerberos.dll</text><text x="662" y="82" text-anchor="middle" class="svg-sub">AD Domain Controller</text>
+            <rect x="470" y="98" width="234" height="32" rx="6" class="svg-zone-green"/><text x="587" y="118" text-anchor="middle" class="svg-title">Builds Primary Access Token</text>
+
+            <path d="M428,114 H300 V80" class="svg-line-green" marker-end="url(#arr6)"/>
+            <path d="M300,76 V174 H185" class="svg-line" marker-end="url(#arr6)"/>
+            <rect x="14" y="158" width="170" height="72" rx="8" class="svg-box-2"/><text x="99" y="182" text-anchor="middle" class="svg-title">Load User Profile</text><text x="99" y="200" text-anchor="middle" class="svg-sub">NTUSER.DAT &rarr; HKCU</text><text x="99" y="216" text-anchor="middle" class="svg-sub">Apply User GPO</text>
+            <path d="M184,194 H240" class="svg-line" marker-end="url(#arr6)"/>
+            <rect x="243" y="164" width="175" height="60" rx="8" class="svg-box-2"/><text x="330" y="190" text-anchor="middle" class="svg-title">userinit.exe</text><text x="330" y="208" text-anchor="middle" class="svg-sub">Starts shell &amp; exits</text>
+            <path d="M418,194 H472" class="svg-line" marker-end="url(#arr6)"/>
+            <rect x="475" y="164" width="271" height="60" rx="8" class="svg-zone-green"/><text x="610" y="190" text-anchor="middle" class="svg-title">explorer.exe (Desktop Ready)</text><text x="610" y="208" text-anchor="middle" class="svg-sub">Launches HKLM/HKCU Run &amp; Startup apps</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -2091,21 +2360,42 @@ KERNELBASE.dll  C:\Windows\System32\KERNELBASE.dll</pre></div>
         <div class="flow-step"><div class="flow-num">6</div><div class="flow-body"><strong>6. wininit.exe Launches Core Security &amp; Services</strong><span>Inside Session 0, <code>wininit.exe</code> spawns <code>services.exe</code> (Service Control Manager, which starts all Auto-Start services and <code>svchost.exe</code> groups), <code>lsass.exe</code> (Authentication), and <code>lsm.exe</code> (Local Session Manager).</span></div></div>
       </div>
 
-      <pre class="ascii">UEFI + Secure Boot --&gt; bootmgfw.efi (reads BCD) --&gt; winload.efi
-                                                        |
-                                                        v
-[System PID 4] (ntoskrnl.exe + ELAM + Boot Drivers) --&gt; [smss.exe]
-                                                            |
-                  +-----------------------------------------+---------------------------------+
-                  | (Session 0: Background OS)                                                | (Session 1: User)
-                  v                                                                           v
-     [csrss.exe] + [wininit.exe]                                                 [csrss.exe] + [winlogon.exe]
-                        |                                                                           |
-        +---------------+---------------+                                                           v
-        v               v               v                                                     [LogonUI.exe]
-  [services.exe]   [lsass.exe]     [lsm.exe]
-        |
-        +--&gt; [svchost.exe] groups, Defender, EventLog, etc.</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Boot Architecture · UEFI Chain of Trust to Session 0 &amp; Session 1</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="12" y="14" width="138" height="52" rx="7" class="svg-zone-amber"/><text x="81" y="36" text-anchor="middle" class="svg-title">UEFI + Secure Boot</text><text x="81" y="53" text-anchor="middle" class="svg-sub">Checks signatures + TPM</text>
+            <path d="M150,40 H174" class="svg-line" marker-end="url(#arr7)"/>
+            <rect x="177" y="14" width="138" height="52" rx="7" class="svg-box-2"/><text x="246" y="36" text-anchor="middle" class="svg-title svg-mono">bootmgfw.efi</text><text x="246" y="53" text-anchor="middle" class="svg-sub">Reads BCD store</text>
+            <path d="M315,40 H339" class="svg-line" marker-end="url(#arr7)"/>
+            <rect x="342" y="14" width="128" height="52" rx="7" class="svg-box-2"/><text x="406" y="36" text-anchor="middle" class="svg-title svg-mono">winload.efi</text><text x="406" y="53" text-anchor="middle" class="svg-sub">Loads OS + ELAM</text>
+            <path d="M470,40 H494" class="svg-line" marker-end="url(#arr7)"/>
+            <rect x="497" y="14" width="142" height="52" rx="7" class="svg-zone-purple"/><text x="568" y="36" text-anchor="middle" class="svg-title svg-mono">ntoskrnl.exe</text><text x="568" y="53" text-anchor="middle" class="svg-sub">System (PID 4)</text>
+            <path d="M639,40 H661" class="svg-line" marker-end="url(#arr7)"/>
+            <rect x="664" y="14" width="84" height="52" rx="7" class="svg-zone-blue"/><text x="706" y="36" text-anchor="middle" class="svg-title svg-mono">smss.exe</text><text x="706" y="53" text-anchor="middle" class="svg-sub">First UM</text>
+
+            <path d="M706,66 V90 H225 V108" class="svg-line" marker-end="url(#arr7)"/>
+            <path d="M706,90 H595 V108" class="svg-line" marker-end="url(#arr7)"/>
+
+            <rect x="14" y="112" width="445" height="160" rx="9" class="svg-zone-purple"/>
+            <text x="28" y="133" class="svg-title">SESSION 0 — Background OS Services (Non-Interactive)</text>
+            <rect x="28" y="146" width="125" height="40" rx="6" class="svg-box"/><text x="90" y="170" text-anchor="middle" class="svg-label svg-mono">csrss.exe</text>
+            <rect x="172" y="146" width="145" height="40" rx="6" class="svg-box"/><text x="244" y="170" text-anchor="middle" class="svg-title svg-mono">wininit.exe</text>
+            <path d="M244,186 V202 H90 V214 M244,202 V214 M244,202 H388 V214" class="svg-line" marker-end="url(#arr7)"/>
+            <rect x="28" y="216" width="125" height="42" rx="6" class="svg-box"/><text x="90" y="235" text-anchor="middle" class="svg-title svg-mono">services.exe</text><text x="90" y="250" text-anchor="middle" class="svg-sub">SCM &amp; svchost</text>
+            <rect x="172" y="216" width="145" height="42" rx="6" class="svg-zone-red"/><text x="244" y="235" text-anchor="middle" class="svg-title svg-mono">lsass.exe</text><text x="244" y="250" text-anchor="middle" class="svg-sub">Auth &amp; Tokens</text>
+            <rect x="334" y="216" width="110" height="42" rx="6" class="svg-box"/><text x="389" y="235" text-anchor="middle" class="svg-title svg-mono">lsm.exe</text><text x="389" y="250" text-anchor="middle" class="svg-sub">Session Mgr</text>
+
+            <rect x="478" y="112" width="268" height="160" rx="9" class="svg-zone-blue"/>
+            <text x="494" y="133" class="svg-title">SESSION 1 — Interactive User</text>
+            <rect x="496" y="146" width="110" height="40" rx="6" class="svg-box"/><text x="551" y="170" text-anchor="middle" class="svg-label svg-mono">csrss.exe</text>
+            <rect x="620" y="146" width="112" height="40" rx="6" class="svg-box"/><text x="676" y="170" text-anchor="middle" class="svg-title svg-mono">winlogon.exe</text>
+            <path d="M676,186 V214" class="svg-line" marker-end="url(#arr7)"/>
+            <rect x="520" y="216" width="212" height="42" rx="6" class="svg-zone-green"/><text x="626" y="235" text-anchor="middle" class="svg-title svg-mono">LogonUI.exe</text><text x="626" y="250" text-anchor="middle" class="svg-sub">Displays Windows Login Screen</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -2249,17 +2539,27 @@ winlogon.exe       788             624         1</pre></div>
       </div>
 
       <h4>B. How File Deletion Works on Disk, Recovery, Secure Delete &amp; SSD TRIM</h4>
-      <pre class="ascii">[Normal Delete / Uninstall]
-  1. MFT entry marked "Free/Unallocated"   2. $Bitmap marks clusters "Available"
-  3. ACTUAL FILE BYTES REMAIN ON DISK --&gt; File recovery tools (Autopsy, PhotoRec) carve data back!
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Storage Forensics · Normal Deletion vs. HDD Overwrite vs. SSD TRIM</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 235" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr8" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="14" width="732" height="62" rx="8" class="svg-zone-amber"/>
+            <text x="28" y="35" class="svg-title">1. Normal Delete / Uninstall</text>
+            <text x="28" y="54" class="svg-label">MFT entry marked Free · $Bitmap marks clusters Available · </text>
+            <text x="410" y="54" class="svg-title">Raw file bytes STAY on disk (recoverable until overwritten!)</text>
 
-[Hard Drive (HDD) Secure Deletion: sdelete / cipher /w]
-  Overwrite data clusters with zeros or random bytes --&gt; Old bytes destroyed permanently.
+            <rect x="14" y="88" width="732" height="58" rx="8" class="svg-zone-green"/>
+            <text x="28" y="109" class="svg-title">2. HDD Secure Deletion (sdelete / cipher /w)</text>
+            <text x="28" y="128" class="svg-label">Overwrites data sectors with 0x00, 0xFF, and random bytes &rarr; Old file data destroyed permanently on magnetic platters.</text>
 
-[Solid-State Drive (SSD) &amp; TRIM]
-  Windows sends TRIM command --&gt; SSD controller marks NAND blocks invalid &amp; garbage-collects/zeroes them!
-  (Result: Deleted files on SSDs often become unrecoverable within seconds/minutes, YET wear-leveling
-   means old copies in spare NAND blocks might still escape single-pass file overwrites like sdelete!)</pre>
+            <rect x="14" y="158" width="732" height="66" rx="8" class="svg-zone-blue"/>
+            <text x="28" y="179" class="svg-title">3. Solid-State Drive (SSD) &amp; TRIM + Wear-Leveling</text>
+            <text x="28" y="198" class="svg-label">Windows sends TRIM &rarr; SSD garbage-collects/zeroes blocks quickly (carving fails), YET wear-leveling leaves spare blocks!</text>
+            <text x="28" y="214" class="svg-sub">Security Fix: Enable BitLocker Full Disk Encryption so all blocks are unreadable without the key.</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -2602,15 +2902,29 @@ FILESRV01    Finance   CORP\analyst 3.1.1   2</pre></div>
 
       <h3>3. How it works in the background</h3>
       <p>Every process has two halves: a protected Kernel-mode structure (<code>EPROCESS</code>) and a readable User-mode structure inside its own memory called the <strong>PEB (Process Environment Block)</strong>, which lists its command line, environment variables, and loaded DLLs. Likewise, every thread has a kernel <code>ETHREAD</code> and user-mode <code>TEB</code>.</p>
-      <pre class="ascii">USER MODE (Process Memory)                KERNEL MODE (Ring 0)
-+-------------------------------+         +-----------------------------------+
-| PEB (CommandLine, Loaded DLLs)| &lt;-----&gt; | EPROCESS (PID, Token, VAD Tree)   |
-| TEB (Thread Stack, LastError) | &lt;-----&gt; | ETHREAD (CPU Registers, State)    |
-|                               |         |                                   |
-| Handle 0x44 --&gt; Handle Table ----------&gt;| Object Manager (\BaseNamedObjects)|
-|                 (GrantedAccess:         |   |--&gt; File Object (secret.txt)   |
-|                  PROCESS_ALL_ACCESS)    |   |--&gt; Process Object (lsass.exe) |
-+-------------------------------+         +-----------------------------------+</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Windows Internals · User-Mode PEB/TEB vs. Kernel-Mode EPROCESS &amp; Object Manager</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr9" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="14" width="320" height="192" rx="9" class="svg-zone-blue"/>
+            <text x="174" y="36" text-anchor="middle" class="svg-title">USER MODE (Process Virtual Memory)</text>
+            <rect x="30" y="48" width="288" height="40" rx="6" class="svg-box"/><text x="174" y="66" text-anchor="middle" class="svg-title svg-mono">PEB</text><text x="174" y="81" text-anchor="middle" class="svg-sub">CommandLine · Loaded DLLs · Env Vars</text>
+            <rect x="30" y="96" width="288" height="40" rx="6" class="svg-box"/><text x="174" y="114" text-anchor="middle" class="svg-title svg-mono">TEB</text><text x="174" y="129" text-anchor="middle" class="svg-sub">Thread Stack · TLS · LastError</text>
+            <rect x="30" y="146" width="288" height="46" rx="6" class="svg-zone-amber"/><text x="174" y="166" text-anchor="middle" class="svg-title svg-mono">Handle 0x44 (Reference Index)</text><text x="174" y="182" text-anchor="middle" class="svg-sub">App passes handle to read/write safely</text>
+
+            <path d="M318,68 H418" class="svg-line" marker-end="url(#arr9)"/>
+            <path d="M318,116 H418" class="svg-line" marker-end="url(#arr9)"/>
+            <path d="M318,169 H418" class="svg-line-amber" marker-end="url(#arr9)"/>
+
+            <rect x="422" y="14" width="324" height="192" rx="9" class="svg-zone-purple"/>
+            <text x="584" y="36" text-anchor="middle" class="svg-title">KERNEL MODE (Ring 0 Protected)</text>
+            <rect x="438" y="48" width="292" height="40" rx="6" class="svg-box"/><text x="584" y="66" text-anchor="middle" class="svg-title svg-mono">EPROCESS</text><text x="584" y="81" text-anchor="middle" class="svg-sub">PID · Access Token Pointer · VAD Tree</text>
+            <rect x="438" y="96" width="292" height="40" rx="6" class="svg-box"/><text x="584" y="114" text-anchor="middle" class="svg-title svg-mono">ETHREAD</text><text x="584" y="129" text-anchor="middle" class="svg-sub">CPU Registers · Scheduling State</text>
+            <rect x="438" y="146" width="292" height="46" rx="6" class="svg-box-2"/><text x="584" y="165" text-anchor="middle" class="svg-title">Kernel Handle Table &amp; Object Mgr</text><text x="584" y="181" text-anchor="middle" class="svg-sub">Caches GrantedAccess &rarr; File / Process Object</text>
+          </svg>
+        </div>
+      </figure>
       <p>When Program A calls <code>OpenProcess(PROCESS_VM_READ, ..., PID_of_LSASS)</code>, the Object Manager checks Program A's Access Token against <code>lsass.exe</code>'s security descriptor. If allowed, it puts a handle into Program A's Handle Table marked with <code>PROCESS_VM_READ</code> rights.</p>
 
       <h3>4. Commands to try</h3>
@@ -2718,17 +3032,28 @@ lsass.exe    720 Services            0 24,512 K  Unknown NT AUTHORITY\SYSTEM</pr
       <p>64-bit Windows gives each User Mode process 128 TB of virtual address space. Memory pages (4 KB chunks) have strict protections managed by the CPU and kernel <strong>VAD (Virtual Address Descriptor)</strong> tree: e.g., <code>PAGE_READONLY</code>, <code>PAGE_READWRITE</code> (data/heap/stack), <code>PAGE_EXECUTE_READ</code> (code), and risky <code>PAGE_EXECUTE_READWRITE</code> (<code>RWX</code>—often seen in shellcode loaders or JIT engines).</p>
 
       <h4>B. PE (Portable Executable) Anatomy</h4>
-      <pre class="ascii">+------------------------------------------------------------------+
-| DOS Header ("MZ" magic bytes 0x4D 0x5A) + DOS Stub               |
-+------------------------------------------------------------------+
-| NT Headers ("PE\0\0" signature + FileHeader + OptionalHeader)    |
-|   -&gt; Architecture (x86/x64), AddressOfEntryPoint, ImageBase, ASLR|
-|   -&gt; Data Directories: Import Table (IAT), Export Table (EAT)    |
-+------------------------------------------------------------------+
-| Section Table &amp; Sections:                                        |
-|   .text  (Executable code - RX)      .rdata (Read-only &amp; IAT)    |
-|   .data  (Global variables - RW)     .rsrc  (Icons, manifests)   |
-+------------------------------------------------------------------+</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Binary Structure · Windows Portable Executable (PE) File Layout</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 740 245" xmlns="http://www.w3.org/2000/svg">
+            <rect x="20" y="12" width="700" height="42" rx="7" class="svg-zone-amber"/>
+            <text x="36" y="37" class="svg-title">1. DOS Header + DOS Stub</text>
+            <text x="270" y="37" class="svg-label svg-mono">Magic bytes "MZ" (0x4D 0x5A) · Offset to NT Headers</text>
+
+            <rect x="20" y="64" width="700" height="70" rx="7" class="svg-zone-blue"/>
+            <text x="36" y="86" class="svg-title">2. NT Headers ("PE\0\0" + FileHeader + OptionalHeader)</text>
+            <text x="36" y="106" class="svg-label">Architecture (x86/x64) · AddressOfEntryPoint · ImageBase · Security Flags (ASLR, DEP, CFG)</text>
+            <text x="36" y="123" class="svg-sub">Data Directories: Import Address Table (IAT — DLLs needed) · Export Table (EAT) · Relocations</text>
+
+            <rect x="20" y="144" width="700" height="88" rx="7" class="svg-box-2"/>
+            <text x="36" y="166" class="svg-title">3. Section Table &amp; Mapped Memory Sections</text>
+            <rect x="36" y="178" width="160" height="42" rx="6" class="svg-zone-purple"/><text x="116" y="196" text-anchor="middle" class="svg-title svg-mono">.text</text><text x="116" y="211" text-anchor="middle" class="svg-sub">Code (RX)</text>
+            <rect x="208" y="178" width="160" height="42" rx="6" class="svg-zone-green"/><text x="288" y="196" text-anchor="middle" class="svg-title svg-mono">.rdata</text><text x="288" y="211" text-anchor="middle" class="svg-sub">Read-Only &amp; IAT</text>
+            <rect x="380" y="178" width="160" height="42" rx="6" class="svg-box"/><text x="460" y="196" text-anchor="middle" class="svg-title svg-mono">.data</text><text x="460" y="211" text-anchor="middle" class="svg-sub">Global Vars (RW)</text>
+            <rect x="552" y="178" width="152" height="42" rx="6" class="svg-box"/><text x="628" y="196" text-anchor="middle" class="svg-title svg-mono">.rsrc</text><text x="628" y="211" text-anchor="middle" class="svg-sub">Icons &amp; Manifests</text>
+          </svg>
+        </div>
+      </figure>
 
       <h4>C. Standard Windows DLL Search Order (SafeDllSearchMode Enabled by Default)</h4>
       <div class="flow">
@@ -2839,19 +3164,33 @@ explorer.exe                  5104 VERSION.dll</pre></div>
       <p>Microsoft reserves the right to change internal kernel syscall numbers between every Windows 10/11 build! By telling developers to only call stable Win32 APIs (<code>kernel32.dll</code>, <code>advapi32.dll</code>), old apps keep working across Windows updates because Microsoft updates <code>ntdll.dll</code> to match the kernel.</p>
 
       <h3>3. How it works in the background</h3>
-      <pre class="ascii">Normal App Call Flow:
-  [App] --&gt; Win32 API (kernel32.dll!VirtualAllocEx)
-              --&gt; Native API (ntdll.dll!NtAllocateVirtualMemory)
-                    [EDRs often place User-Mode Hooks HERE inside ntdll.dll!]
-                    --&gt; mov r10, rcx; mov eax, 0x18 (SSN); syscall
-                          ================= Ring 3 -&gt; Ring 0 =================
-                          --&gt; SSDT (System Service Dispatch Table) in ntoskrnl.exe
-                          --&gt; Executes kernel NtAllocateVirtualMemory
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">System Calls &amp; WOW64 · Normal API Path vs. EDR Hooks vs. WOW64 Heaven's Gate</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr11" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="14" width="732" height="106" rx="8" class="svg-zone-blue"/>
+            <text x="28" y="34" class="svg-title">64-Bit Native Call Flow (Ring 3 &rarr; Ring 0)</text>
+            <rect x="28" y="46" width="118" height="54" rx="6" class="svg-box"/><text x="87" y="70" text-anchor="middle" class="svg-title">App</text><text x="87" y="86" text-anchor="middle" class="svg-sub">VirtualAllocEx</text>
+            <path d="M146,73 H172" class="svg-line" marker-end="url(#arr11)"/>
+            <rect x="175" y="46" width="132" height="54" rx="6" class="svg-box"/><text x="241" y="70" text-anchor="middle" class="svg-title svg-mono">kernel32.dll</text><text x="241" y="86" text-anchor="middle" class="svg-sub">Win32 API</text>
+            <path d="M307,73 H333" class="svg-line" marker-end="url(#arr11)"/>
+            <rect x="336" y="46" width="185" height="54" rx="6" class="svg-zone-red"/><text x="428" y="68" text-anchor="middle" class="svg-title svg-mono">ntdll.dll (User Hooks!)</text><text x="428" y="85" text-anchor="middle" class="svg-sub">mov eax, SSN; syscall</text>
+            <path d="M521,73 H555" class="svg-line" marker-end="url(#arr11)"/>
+            <rect x="558" y="46" width="174" height="54" rx="6" class="svg-zone-purple"/><text x="645" y="68" text-anchor="middle" class="svg-title svg-mono">ntoskrnl.exe (Ring 0)</text><text x="645" y="85" text-anchor="middle" class="svg-sub">SSDT + Kernel Callbacks</text>
 
-WOW64 (32-bit app on 64-bit Windows):
-  [32-bit App] --&gt; 32-bit ntdll.dll (SysWOW64) --&gt; wow64cpu.dll ("Heaven's Gate" far jump)
-                                                     --&gt; switches CPU to 64-bit mode
-                                                     --&gt; 64-bit ntdll.dll --&gt; syscall!</pre>
+            <rect x="14" y="138" width="732" height="98" rx="8" class="svg-zone-amber"/>
+            <text x="28" y="159" class="svg-title">WOW64 (32-Bit Process Running on 64-Bit Windows)</text>
+            <rect x="28" y="172" width="135" height="48" rx="6" class="svg-box"/><text x="95" y="194" text-anchor="middle" class="svg-title">32-bit App</text><text x="95" y="210" text-anchor="middle" class="svg-sub">SysWOW64 view</text>
+            <path d="M163,196 H192" class="svg-line-amber" marker-end="url(#arr11)"/>
+            <rect x="195" y="172" width="155" height="48" rx="6" class="svg-box"/><text x="272" y="194" text-anchor="middle" class="svg-title svg-mono">32-bit ntdll.dll</text><text x="272" y="210" text-anchor="middle" class="svg-sub">C:\Windows\SysWOW64</text>
+            <path d="M350,196 H380" class="svg-line-amber" marker-end="url(#arr11)"/>
+            <rect x="383" y="172" width="172" height="48" rx="6" class="svg-box-2"/><text x="469" y="194" text-anchor="middle" class="svg-title svg-mono">wow64cpu.dll</text><text x="469" y="210" text-anchor="middle" class="svg-sub">"Heaven's Gate" 32&rarr;64</text>
+            <path d="M555,196 H585" class="svg-line-amber" marker-end="url(#arr11)"/>
+            <rect x="588" y="172" width="144" height="48" rx="6" class="svg-zone-purple"/><text x="660" y="194" text-anchor="middle" class="svg-title">64-bit syscall</text><text x="660" y="210" text-anchor="middle" class="svg-sub">Enters x64 Kernel</text>
+          </svg>
+        </div>
+      </figure>
       <p>Notice why EDRs care so much about <code>ntdll.dll</code>: almost every Windows program MUST pass through <code>ntdll.dll</code> before hitting the kernel. Many security products inject a DLL into new processes and replace the first few bytes of <code>ntdll.dll</code> functions (like <code>NtAllocateVirtualMemory</code>) with a jump to the EDR's inspection routine (<strong>User-Mode API Hooking</strong>).</p>
 
       <h3>4. Commands to try</h3>
@@ -3182,22 +3521,35 @@ LabCustom   Auto      LocalSystem C:\Program Files\My Lab App\svc.exe</pre></div
       <p>Before Windows Vista, services ran inside Session 0 alongside the first logged-in user! That allowed low-privileged malware to send fake mouse clicks or Windows messages (<code>WM_TIMER</code> / <code>SetWindowsHookEx</code>) to a <code>SYSTEM</code> service's invisible dialog box and hijack <code>SYSTEM</code>—known as the famous <strong>Shatter Attack</strong>. Microsoft introduced <strong>Session 0 Isolation</strong> and <strong>UIPI (User Interface Privilege Isolation)</strong> to kill Shatter attacks completely.</p>
 
       <h3>3. How it works in the background</h3>
-      <pre class="ascii">+------------------------------------------------------------------------+
-| SESSION 0 (Non-Interactive Services Only — NO Human Keyboard/Display)  |
-|   csrss.exe, wininit.exe, services.exe, lsass.exe, svchost.exe         |
-|   Window Station: Service-0x0-3e7$ (non-interactive)                   |
-+------------------------------------------------------------------------+
-          ||  (Strict Boundary: Session 1 apps CANNOT send GUI messages here!)
-+------------------------------------------------------------------------+
-| SESSION 1 (Interactive Local Console User)                             |
-|   csrss.exe, winlogon.exe, explorer.exe, notepad.exe                   |
-|   Window Station: WinSta0 (Has Clipboard, Keyboard, Mouse, Display)    |
-|     |-- Desktop: Default    (Normal user apps)                         |
-|     |-- Desktop: Winlogon   (Ctrl+Alt+Del &amp; UAC Secure Desktop!)       |
-+------------------------------------------------------------------------+
-| SESSION 2 (Another User Logged In via RDP)                             |
-|   Own csrss.exe, winlogon.exe, explorer.exe, own WinSta0               |
-+------------------------------------------------------------------------+</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Session Architecture · Session 0 Isolation vs. Interactive Sessions &amp; Window Stations</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg">
+            <rect x="14" y="12" width="732" height="74" rx="9" class="svg-zone-purple"/>
+            <text x="28" y="33" class="svg-title">SESSION 0 — Non-Interactive Services Only (No Human Desktop)</text>
+            <text x="28" y="52" class="svg-label svg-mono">csrss.exe · wininit.exe · services.exe · lsass.exe · svchost.exe</text>
+            <text x="28" y="70" class="svg-sub">Window Station: Service-0x0-3e7$ (Isolates services from user GUI Shatter attacks)</text>
+
+            <line x1="14" y1="102" x2="746" y2="102" class="svg-dash"/>
+            <rect x="205" y="90" width="350" height="22" rx="11" class="svg-zone-red"/>
+            <text x="380" y="105" text-anchor="middle" class="svg-title">Strict Boundary: User GUI cannot touch Session 0!</text>
+
+            <rect x="14" y="120" width="445" height="152" rx="9" class="svg-zone-blue"/>
+            <text x="28" y="142" class="svg-title">SESSION 1 — Interactive Local Console User</text>
+            <text x="28" y="160" class="svg-sub svg-mono">csrss.exe · winlogon.exe · explorer.exe</text>
+            <rect x="28" y="172" width="415" height="86" rx="7" class="svg-box-2"/>
+            <text x="42" y="191" class="svg-title">Window Station: WinSta0 (Keyboard, Mouse, Clipboard)</text>
+            <rect x="42" y="202" width="186" height="44" rx="6" class="svg-box"/><text x="135" y="221" text-anchor="middle" class="svg-title">Desktop: Default</text><text x="135" y="237" text-anchor="middle" class="svg-sub">Apps (UIPI enforced)</text>
+            <rect x="242" y="202" width="186" height="44" rx="6" class="svg-zone-green"/><text x="335" y="221" text-anchor="middle" class="svg-title">Desktop: Winlogon</text><text x="335" y="237" text-anchor="middle" class="svg-sub">Ctrl+Alt+Del &amp; UAC</text>
+
+            <rect x="476" y="120" width="270" height="152" rx="9" class="svg-zone-amber"/>
+            <text x="492" y="142" class="svg-title">SESSION 2 — Remote RDP User</text>
+            <text x="492" y="165" class="svg-label svg-mono">Own csrss.exe &amp; winlogon.exe</text>
+            <text x="492" y="185" class="svg-label svg-mono">Own explorer.exe &amp; WinSta0</text>
+            <rect x="492" y="202" width="238" height="48" rx="6" class="svg-box"/><text x="611" y="222" text-anchor="middle" class="svg-title">Disconnected ("Disc") State</text><text x="611" y="239" text-anchor="middle" class="svg-sub">Apps &amp; Tokens stay alive in RAM!</text>
+          </svg>
+        </div>
+      </figure>
       <p>Notice how <strong>Clipboard</strong> and <strong>Desktops</strong> work: only <code>WinSta0</code> is interactive and shares a clipboard. Even inside <code>WinSta0\Default</code>, <strong>UIPI (User Interface Privilege Isolation)</strong> blocks a Medium-integrity user app from sending Windows GUI messages or keystrokes to an Elevated High-integrity window (like an Admin CMD prompt).</p>
 
       <h3>4. Commands to try</h3>
@@ -3303,15 +3655,33 @@ LabCustom   Auto      LocalSystem C:\Program Files\My Lab App\svc.exe</pre></div
       <p>Even if a user belongs to the <code>Administrators</code> group, running their web browser with full Admin rights means one malicious PDF could install a rootkit silently. UAC and Integrity Levels contain everyday apps, while Security Descriptors give granular allow/deny/audit control over every object.</p>
 
       <h3>3. How it works in the background</h3>
-      <pre class="ascii">PROCESS ACCESS TOKEN                       OBJECT SECURITY DESCRIPTOR (File/Service/Key)
-+------------------------------+           +-------------------------------------------+
-| User SID (S-1-5-21-...-1001) |           | Owner SID &amp; Primary Group SID             |
-| Group SIDs (Users, Admins)   |   Check   | SACL (Audit ACEs -&gt; writes Event 4663)    |
-| Privileges (SeShutdown, etc.)| --------&gt; | DACL (List of ACEs evaluated TOP to BOTTOM|
-| Integrity Level (Medium/High)|           |   1. Explicit DENY ACEs (stops if matched)|
-+------------------------------+           |   2. Explicit ALLOW ACEs (accumulates)    |
-                                           |   3. Inherited DENY -&gt; Inherited ALLOW)   |
-                                           +-------------------------------------------+</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Access Control · How the Kernel Matches a Process Access Token Against an Object Security Descriptor</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 225" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr13" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="16" width="275" height="192" rx="9" class="svg-zone-blue"/>
+            <text x="151" y="39" text-anchor="middle" class="svg-title">PROCESS ACCESS TOKEN</text>
+            <rect x="28" y="52" width="247" height="32" rx="5" class="svg-box"/><text x="40" y="72" class="svg-label svg-mono">User SID (S-1-5-21-...-1001)</text>
+            <rect x="28" y="90" width="247" height="32" rx="5" class="svg-box"/><text x="40" y="110" class="svg-label svg-mono">Group SIDs (Users, Admins)</text>
+            <rect x="28" y="128" width="247" height="32" rx="5" class="svg-box"/><text x="40" y="148" class="svg-label svg-mono">Privileges (SeShutdown...)</text>
+            <rect x="28" y="166" width="247" height="32" rx="5" class="svg-zone-amber"/><text x="40" y="186" class="svg-title svg-mono">Integrity: Medium / High</text>
+
+            <path d="M289,112 H375" class="svg-line" marker-end="url(#arr13)"/>
+            <rect x="296" y="84" width="72" height="22" rx="5" class="svg-box-2"/><text x="332" y="99" text-anchor="middle" class="svg-title">AccessCheck</text>
+
+            <rect x="379" y="16" width="367" height="192" rx="9" class="svg-zone-purple"/>
+            <text x="562" y="39" text-anchor="middle" class="svg-title">OBJECT SECURITY DESCRIPTOR</text>
+            <rect x="394" y="52" width="337" height="28" rx="5" class="svg-box"/><text x="406" y="70" class="svg-label">Owner SID &amp; Primary Group SID</text>
+            <rect x="394" y="85" width="337" height="28" rx="5" class="svg-zone-amber"/><text x="406" y="103" class="svg-label">SACL (Audit ACEs &rarr; Event ID 4663)</text>
+            <rect x="394" y="118" width="337" height="80" rx="5" class="svg-box-2"/>
+            <text x="406" y="136" class="svg-title">DACL (Evaluated Top-to-Bottom after MIC check):</text>
+            <text x="406" y="155" class="svg-label">1. Explicit DENY ACEs (immediately stops &amp; blocks)</text>
+            <text x="406" y="172" class="svg-label">2. Explicit ALLOW ACEs (accumulates rights)</text>
+            <text x="406" y="189" class="svg-sub">3. Inherited DENY &rarr; Inherited ALLOW ACEs</text>
+          </svg>
+        </div>
+      </figure>
       <div class="flow">
         <div class="flow-step"><div class="flow-num">1</div><div class="flow-body"><strong>Step 1: Mandatory Integrity Check (MIC) First!</strong><span>Before reading the DACL, Windows checks Integrity Levels: <strong>Untrusted</strong> &rarr; <strong>Low</strong> (browser sandboxes) &rarr; <strong>Medium</strong> (standard users &amp; non-elevated admins) &rarr; <strong>High</strong> (elevated Admin) &rarr; <strong>System</strong> (<code>SYSTEM</code>). A lower-integrity process CANNOT write to or inject into a higher-integrity object (even if the DACL allows it!).</span></div></div>
         <div class="flow-arrow">&#8595;</div>
@@ -4343,35 +4713,56 @@ _ldap._tcp.dc._msdcs.corp.local          SRV    dc01.corp.local         389</pre
 
       <h3>3. How it works in the background</h3>
       <h4>A. NTLM Authentication Flow (Domain Mode via Netlogon Pass-Through)</h4>
-      <pre class="ascii">[Client]                               [Target File Server]                 [Domain Controller]
-   |                                            |                                    |
-   |--- 1. NEGOTIATE (I want to use NTLM) -----&gt;|                                    |
-   |&lt;-- 2. CHALLENGE (8-byte random Nonce) -----|                                    |
-   |                                            |                                    |
-   | (Client encrypts Challenge using User's    |                                    |
-   |  NT Hash -&gt; produces Net-NTLMv2 Response)  |                                    |
-   |--- 3. AUTHENTICATE (Net-NTLMv2 Response) -&gt;|                                    |
-   |                                            |--- 4. NetrLogonSamLogon (RPC) ----&gt;|
-   |                                            |       (Checks Challenge+Response   |
-   |                                            |&lt;-- 5. OK + User PAC/SIDs ----------|
-   |&lt;-- 6. Access Granted (or Denied) ----------|</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Sequence Diagram · NTLM Domain Pass-Through Authentication Flow</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 275" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr14" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker>
+            <marker id="arr14g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--green)"/></marker>
+            <marker id="arr14a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--amber)"/></marker></defs>
+            <rect x="30" y="12" width="150" height="36" rx="7" class="svg-zone-blue"/><text x="105" y="34" text-anchor="middle" class="svg-title">Client</text>
+            <rect x="305" y="12" width="170" height="36" rx="7" class="svg-box-2"/><text x="390" y="34" text-anchor="middle" class="svg-title">Target Server</text>
+            <rect x="580" y="12" width="155" height="36" rx="7" class="svg-zone-purple"/><text x="657" y="34" text-anchor="middle" class="svg-title">Domain Controller</text>
+            <line x1="105" y1="48" x2="105" y2="262" class="svg-dash"/>
+            <line x1="390" y1="48" x2="390" y2="262" class="svg-dash"/>
+            <line x1="657" y1="48" x2="657" y2="262" class="svg-dash"/>
+
+            <path d="M105,74 H384" class="svg-line" marker-end="url(#arr14)"/><text x="245" y="67" text-anchor="middle" class="svg-label">1. NEGOTIATE (I want NTLM)</text>
+            <path d="M390,106 H111" class="svg-line-amber" marker-end="url(#arr14a)"/><text x="250" y="99" text-anchor="middle" class="svg-label">2. CHALLENGE (8-byte random Nonce)</text>
+            <rect x="20" y="118" width="215" height="24" rx="5" class="svg-box"/><text x="127" y="134" text-anchor="middle" class="svg-sub">Encrypts Challenge with NT Hash</text>
+            <path d="M105,162 H384" class="svg-line" marker-end="url(#arr14)"/><text x="245" y="155" text-anchor="middle" class="svg-title">3. AUTHENTICATE (Net-NTLMv2 Response)</text>
+            <path d="M390,192 H651" class="svg-line" marker-end="url(#arr14)"/><text x="523" y="185" text-anchor="middle" class="svg-label">4. NetrLogonSamLogon (RPC)</text>
+            <path d="M657,222 H396" class="svg-line-green" marker-end="url(#arr14g)"/><text x="526" y="215" text-anchor="middle" class="svg-label">5. Verified + User PAC/SIDs</text>
+            <path d="M390,250 H111" class="svg-line-green" marker-end="url(#arr14g)"/><text x="250" y="243" text-anchor="middle" class="svg-title">6. Access Granted (or Denied)</text>
+          </svg>
+        </div>
+      </figure>
       <p><strong>Crucial VAPT Distinction:</strong> What is inside step 3 is a <strong>Net-NTLMv2</strong> response (a one-time challenge-response). You CANNOT use a Net-NTLMv2 response for Pass-the-Hash—you can only <em>crack</em> it offline with Hashcat or <em>relay</em> it live! By contrast, the <strong>NT Hash</strong> extracted from SAM/LSASS/NTDS.dit CAN be used directly in Pass-the-Hash because the attacker uses it to sign step 2's challenge!</p>
 
       <h4>B. Kerberos Authentication Flow (6 Messages, Ports TCP/UDP 88)</h4>
-      <pre class="ascii">[Client]                               [KDC on Domain Controller]            [Target Server (e.g. SQL/CIFS)]
-   |                                            |                                    |
-   |-- 1. AS-REQ (User + Timestamp encrypted    |                                    |
-   |      with User's NTLM/AES key) -----------&gt;|                                    |
-   |&lt;- 2. AS-REP (TGT encrypted with KRBTGT key |                                    |
-   |      + Session Key encrypted for Client) --|                                    |
-   |                                            |                                    |
-   |-- 3. TGS-REQ (Presents TGT + Target SPN    |                                    |
-   |      e.g. cifs/filesrv.corp.local) -------&gt;|                                    |
-   |&lt;- 4. TGS-REP (Service Ticket encrypted     |                                    |
-   |      with Target Server's key/hash!) ------|                                    |
-   |                                            |                                    |
-   |-- 5. AP-REQ (Presents Service Ticket + Authenticator) -------------------------&gt;|
-   |&lt;- 6. AP-REP (Optional Mutual Auth: Server proves IT also knows its key!) -------|</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Sequence Diagram · Kerberos Ticket Authentication Flow (TCP/UDP 88)</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr15" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker>
+            <marker id="arr15g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--green)"/></marker>
+            <marker id="arr15a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--amber)"/></marker></defs>
+            <rect x="30" y="12" width="150" height="36" rx="7" class="svg-zone-blue"/><text x="105" y="34" text-anchor="middle" class="svg-title">Client</text>
+            <rect x="295" y="12" width="185" height="36" rx="7" class="svg-zone-purple"/><text x="387" y="34" text-anchor="middle" class="svg-title">KDC (Domain Controller)</text>
+            <rect x="570" y="12" width="170" height="36" rx="7" class="svg-zone-green"/><text x="655" y="34" text-anchor="middle" class="svg-title">Target (SQL / CIFS)</text>
+            <line x1="105" y1="48" x2="105" y2="268" class="svg-dash"/>
+            <line x1="387" y1="48" x2="387" y2="268" class="svg-dash"/>
+            <line x1="655" y1="48" x2="655" y2="268" class="svg-dash"/>
+
+            <path d="M105,76 H381" class="svg-line" marker-end="url(#arr15)"/><text x="246" y="69" text-anchor="middle" class="svg-label">1. AS-REQ (Timestamp encrypted w/ User key)</text>
+            <path d="M387,112 H111" class="svg-line-amber" marker-end="url(#arr15a)"/><text x="249" y="105" text-anchor="middle" class="svg-title">2. AS-REP (TGT encrypted w/ KRBTGT + PAC)</text>
+            <path d="M105,148 H381" class="svg-line" marker-end="url(#arr15)"/><text x="246" y="141" text-anchor="middle" class="svg-label">3. TGS-REQ (TGT + Target SPN e.g. cifs/srv)</text>
+            <path d="M387,184 H111" class="svg-line-amber" marker-end="url(#arr15a)"/><text x="249" y="177" text-anchor="middle" class="svg-title">4. TGS-REP (Service Ticket w/ Target Server Key!)</text>
+            <path d="M105,222 H649" class="svg-line-green" marker-end="url(#arr15g)"/><text x="380" y="215" text-anchor="middle" class="svg-title">5. AP-REQ (Presents Service Ticket + Authenticator)</text>
+            <path d="M655,256 H111" class="svg-line-green" marker-end="url(#arr15g)"/><text x="383" y="249" text-anchor="middle" class="svg-label">6. AP-REP (Optional Mutual Authentication OK)</text>
+          </svg>
+        </div>
+      </figure>
       <p><strong>Why Kerberos is Genius (and Where Attacks Happen):</strong> Inside the TGT (Step 2) sits the <strong>PAC (Privilege Attribute Certificate)</strong> signed by the KDC listing all your group SIDs (e.g., Domain Users or Domain Admins). In Step 4, the Service Ticket is encrypted using the <em>Target Service Account's</em> password key—so ANY domain user who requests a TGS for a service running under a weak password can take Step 4's encrypted ticket offline and crack that service's password (<strong>Kerberoasting</strong>)!</p>
 
       <h3>4. Commands to try</h3>
@@ -4608,14 +4999,31 @@ TcpTestSucceeded : True</pre></div>
       <p>Managing thousands of Windows machines manually is impossible. AD provides Single Sign-On (Kerberos), centralized security rules (GPOs), and instant password/group synchronization across all offices worldwide.</p>
 
       <h3>3. How it works in the background</h3>
-      <pre class="ascii">FOREST: corp.local  (True Security Boundary! Enterprise Admins rule the whole Forest)
-  |
-  +-- Root Domain: corp.local  (DC01 + NTDS.dit + SYSVOL)
-  |     |-- OU=Workstations    &lt;-- linked GPO: "Workstation Firewall Baseline"
-  |     |-- OU=IT_Admins       &lt;-- linked GPO: "Disable USB Storage"
-  |     +-- Child Domain: dev.corp.local (Two-way transitive Trust with corp.local)
-  |
-  +-- Trust (External / Forest) ---&gt; partner.local</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Active Directory Hierarchy · Forest Security Boundary, Domains, OUs, GPOs &amp; Trusts</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="10" width="505" height="228" rx="10" class="svg-zone-blue"/>
+            <text x="28" y="33" class="svg-title">FOREST: corp.local (True AD Security Boundary!)</text>
+            <rect x="30" y="48" width="473" height="106" rx="8" class="svg-box-2"/>
+            <text x="44" y="68" class="svg-title">Root Domain: corp.local (DC01: NTDS.dit + SYSVOL)</text>
+            <rect x="44" y="80" width="215" height="60" rx="6" class="svg-box"/><text x="151" y="100" text-anchor="middle" class="svg-title svg-mono">OU=Workstations</text><text x="151" y="118" text-anchor="middle" class="svg-sub">Linked GPO: Firewall Baseline</text><text x="151" y="132" text-anchor="middle" class="svg-sub">Policies apply to child objects</text>
+            <rect x="274" y="80" width="215" height="60" rx="6" class="svg-box"/><text x="381" y="100" text-anchor="middle" class="svg-title svg-mono">OU=IT_Admins</text><text x="381" y="118" text-anchor="middle" class="svg-sub">Linked GPO: Block USB Storage</text><text x="381" y="132" text-anchor="middle" class="svg-sub">Tier 0 / Tier 1 separation</text>
+
+            <path d="M266,154 V178" class="svg-line" marker-end="url(#arr16)"/>
+            <rect x="30" y="180" width="473" height="44" rx="7" class="svg-zone-amber"/>
+            <text x="266" y="200" text-anchor="middle" class="svg-title">Child Domain: dev.corp.local</text>
+            <text x="266" y="216" text-anchor="middle" class="svg-sub">Implicit 2-way Transitive Trust with corp.local (SID History risk!)</text>
+
+            <path d="M519,115 H568" class="svg-line" marker-end="url(#arr16)"/>
+            <rect x="572" y="75" width="174" height="80" rx="8" class="svg-zone-purple"/>
+            <text x="659" y="102" text-anchor="middle" class="svg-title">External Forest</text>
+            <text x="659" y="121" text-anchor="middle" class="svg-label svg-mono">partner.local</text>
+            <text x="659" y="139" text-anchor="middle" class="svg-sub">Cross-Forest Trust</text>
+          </svg>
+        </div>
+      </figure>
       <p>Every Domain Controller stores the full AD database in <code>C:\Windows\NTDS\ntds.dit</code> (containing every user, group, and NTLM/Kerberos password hash in the domain!) and shares GPO scripts/settings from <code>C:\Windows\SYSVOL\</code>.</p>
 
       <h4>The 5 FSMO Roles (Flexible Single Master Operations) &amp; DC Types</h4>
@@ -5662,10 +6070,26 @@ VBS_Running         : True</pre></div>
         <li><strong>WinDbg Symbols (PDB):</strong> WinDbg downloads public Microsoft symbol files (<code>.pdb</code>) from Microsoft's symbol server so instead of guessing raw hex addresses like <code>0x7ff91234abcd</code>, you see exact function names (<code>ntdll!NtCreateFile</code>) and kernel struct fields (<code>dt nt!_EPROCESS</code>)!</li>
       </ul>
 
-      <pre class="ascii">x64 Function Call:  CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, ...)
-                                    |              |               |                  |
-                                   RCX            RDX             R8                 R9
-                    Return Handle &lt;--- RAX</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">x64 Calling Convention · Fastcall Register Mapping for Win32 APIs</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 170" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr17" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="14" width="732" height="38" rx="7" class="svg-box-2"/>
+            <text x="380" y="38" text-anchor="middle" class="svg-title svg-mono">CreateFileW( lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, ... )</text>
+            <path d="M180,52 V86" class="svg-line" marker-end="url(#arr17)"/>
+            <path d="M310,52 V86" class="svg-line" marker-end="url(#arr17)"/>
+            <path d="M445,52 V86" class="svg-line" marker-end="url(#arr17)"/>
+            <path d="M580,52 V86" class="svg-line" marker-end="url(#arr17)"/>
+            <rect x="112" y="90" width="136" height="58" rx="7" class="svg-zone-blue"/><text x="180" y="114" text-anchor="middle" class="svg-title svg-mono">RCX</text><text x="180" y="133" text-anchor="middle" class="svg-sub">1st Arg (Filename)</text>
+            <rect x="256" y="90" width="110" height="58" rx="7" class="svg-zone-blue"/><text x="311" y="114" text-anchor="middle" class="svg-title svg-mono">RDX</text><text x="311" y="133" text-anchor="middle" class="svg-sub">2nd Arg (Access)</text>
+            <rect x="378" y="90" width="134" height="58" rx="7" class="svg-zone-blue"/><text x="445" y="114" text-anchor="middle" class="svg-title svg-mono">R8</text><text x="445" y="133" text-anchor="middle" class="svg-sub">3rd Arg (Share)</text>
+            <rect x="524" y="90" width="112" height="58" rx="7" class="svg-zone-blue"/><text x="580" y="114" text-anchor="middle" class="svg-title svg-mono">R9</text><text x="580" y="133" text-anchor="middle" class="svg-sub">4th Arg (SecAttr)</text>
+            <rect x="646" y="90" width="100" height="58" rx="7" class="svg-zone-green"/><text x="696" y="114" text-anchor="middle" class="svg-title svg-mono">RAX</text><text x="696" y="133" text-anchor="middle" class="svg-sub">Return Handle</text>
+            <rect x="14" y="90" width="88" height="58" rx="7" class="svg-box"/><text x="58" y="114" text-anchor="middle" class="svg-title svg-mono">RSP</text><text x="58" y="133" text-anchor="middle" class="svg-sub">5th+ Args</text>
+          </svg>
+        </div>
+      </figure>
 
       <h3>4. Commands to try</h3>
       <div class="cmd">
@@ -5894,14 +6318,26 @@ ShadowStack: Enable: ON (if CET hardware supported)</pre></div>
       <p>The core Windows team cannot write drivers for every webcam, GPU, SSD, or security sensor on Earth. A standardized driver model (WDM / WDF) lets hardware and EDR vendors run high-speed Ring 0 code cleanly alongside <code>ntoskrnl.exe</code>.</p>
 
       <h3>3. How it works in the background</h3>
-      <pre class="ascii">[User Mode App] --&gt; CreateFile("\\.\MyDriver") --&gt; DeviceIoControl(hDev, IOCTL_CODE, InBuf, OutBuf)
-                                                            |
-======================== Ring 3 -&gt; Ring 0 (I/O Manager builds IRP) ========================
-                                                            v
-[MyDriver.sys] --&gt; DriverEntry() registered IRP_MJ_DEVICE_CONTROL handler
-                     |-- Checks IOCTL_CODE
-                     |-- BUGGY DRIVER: blindly writes InBuf to arbitrary Kernel Address!
-                     |-- SECURE DRIVER: checks Admin ACL on Device Object + validates pointers!</pre>
+      <figure class="diagram-card">
+        <figcaption class="diagram-cap">Kernel Drivers · User-Mode DeviceIoControl to Kernel IRP_MJ_DEVICE_CONTROL Flow</figcaption>
+        <div class="diagram-wrap">
+          <svg viewBox="0 0 760 235" xmlns="http://www.w3.org/2000/svg">
+            <defs><marker id="arr18" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
+            <rect x="14" y="14" width="215" height="62" rx="8" class="svg-zone-blue"/><text x="121" y="39" text-anchor="middle" class="svg-title">User-Mode App (Ring 3)</text><text x="121" y="58" text-anchor="middle" class="svg-sub svg-mono">CreateFile("\\.\MyDriver")</text>
+            <path d="M229,45 H275" class="svg-line" marker-end="url(#arr18)"/>
+            <rect x="278" y="14" width="468" height="62" rx="8" class="svg-box-2"/><text x="512" y="39" text-anchor="middle" class="svg-title svg-mono">DeviceIoControl(hDev, IOCTL_CODE, InBuf, OutBuf)</text><text x="512" y="58" text-anchor="middle" class="svg-sub">Passes buffer &amp; numeric command ID into kernel I/O Manager</text>
+
+            <line x1="14" y1="96" x2="746" y2="96" class="svg-dash"/>
+            <rect x="250" y="84" width="260" height="22" rx="11" class="svg-zone-amber"/><text x="380" y="99" text-anchor="middle" class="svg-title">Ring 3 &rarr; Ring 0 (I/O Manager builds IRP)</text>
+            <path d="M512,76 V118" class="svg-line" marker-end="url(#arr18)"/>
+
+            <rect x="14" y="122" width="732" height="100" rx="9" class="svg-zone-purple"/>
+            <text x="30" y="145" class="svg-title svg-mono">MyDriver.sys (Ring 0) &rarr; IRP_MJ_DEVICE_CONTROL Dispatch Handler</text>
+            <rect x="30" y="158" width="335" height="50" rx="6" class="svg-zone-red"/><text x="197" y="179" text-anchor="middle" class="svg-title">Vulnerable Driver (BYOVD Target)</text><text x="197" y="196" text-anchor="middle" class="svg-sub">Trusts InBuf blindly &rarr; Arbitrary Kernel R/W!</text>
+            <rect x="385" y="158" width="345" height="50" rx="6" class="svg-zone-green"/><text x="557" y="179" text-anchor="middle" class="svg-title">Secure Driver</text><text x="557" y="196" text-anchor="middle" class="svg-sub">Enforces Admin Device ACL + validates pointers</text>
+          </svg>
+        </div>
+      </figure>
       <ul>
         <li><strong>IRQL (Interrupt Request Level):</strong> Priority levels inside the kernel (<code>PASSIVE_LEVEL = 0</code>, <code>APC_LEVEL = 1</code>, <code>DISPATCH_LEVEL = 2</code>). Code running at <code>DISPATCH_LEVEL</code> or higher CANNOT touch paged-out memory or sleep—otherwise Windows immediately throws an <code>IRQL_NOT_LESS_OR_EQUAL</code> BSOD!</li>
         <li><strong>Kernel Callbacks (How EDRs See Everything):</strong> Legitimate security drivers register callbacks with <code>ntoskrnl.exe</code>:
@@ -6027,7 +6463,23 @@ storqosflt                              0       244000         0</pre></div>
   // Mobile sidebar
   menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
 
-  // Build Sidebar & Chapter Controls
+  // Build Enhanced Sidebar & Chapter Controls
+  const sbTop = document.createElement('div');
+  sbTop.className = 'sb-top';
+  sbTop.innerHTML =
+    '<div class="sb-progress-row"><span>Learning Progress</span><strong id="sbProgText">0% (0/0)</strong></div>' +
+    '<div class="sb-bar"><div class="sb-bar-fill" id="sbBarFill"></div></div>' +
+    '<div class="sb-controls">' +
+      '<button type="button" class="sb-ctl-btn" id="sbExpandAll">Expand All</button>' +
+      '<button type="button" class="sb-ctl-btn" id="sbCollapseAll">Collapse</button>' +
+      '<button type="button" class="sb-ctl-btn" id="sbHideDone">Hide Done</button>' +
+    '</div>';
+  sidebar.appendChild(sbTop);
+
+  const sbProgText = document.getElementById('sbProgText');
+  const sbBarFill = document.getElementById('sbBarFill');
+  let hideDone = false;
+
   const chapters = Array.from(document.querySelectorAll('section.ch'));
   const groups = new Map();
 
@@ -6059,41 +6511,92 @@ storqosflt                              0       244000         0</pre></div>
   });
 
   const navLinks = new Map();
+  const groupRecords = [];
+  let gIdx = 0;
+
   groups.forEach((items, groupName) => {
+    gIdx++;
     const grpDiv = document.createElement('div');
-    grpDiv.className = 'nav-group';
-    const grpTitle = document.createElement('div');
-    grpTitle.className = 'nav-group-title';
-    grpTitle.textContent = groupName;
-    grpDiv.appendChild(grpTitle);
+    grpDiv.className = 'nav-group' + (gIdx > 2 ? ' collapsed' : '');
+
+    const shortLabel = groupName.replace(/^Phase \d+:\s*/, '');
+    const phaseTag = 'P' + gIdx;
+
+    const grpBtn = document.createElement('button');
+    grpBtn.type = 'button';
+    grpBtn.className = 'nav-group-btn';
+    grpBtn.innerHTML =
+      '<span class="nav-group-left"><span class="phase-pill">' + phaseTag + '</span><span class="nav-group-name"></span></span>' +
+      '<span class="nav-group-right"><span class="phase-count"></span><span class="nav-chev">&#9662;</span></span>';
+    grpBtn.querySelector('.nav-group-name').textContent = shortLabel;
+    grpBtn.addEventListener('click', () => grpDiv.classList.toggle('collapsed'));
+    grpDiv.appendChild(grpBtn);
+
+    const itemsWrap = document.createElement('div');
+    itemsWrap.className = 'nav-items';
 
     items.forEach(item => {
       const a = document.createElement('a');
-      a.className = 'nav-link';
+      a.className = 'nav-link' + (doneMap[item.id] ? ' is-done' : '');
       a.href = '#' + item.id;
+
       const chk = document.createElement('span');
       chk.className = 'nav-check';
-      chk.textContent = doneMap[item.id] ? '✓' : '·';
+      chk.textContent = '✓';
+
+      const num = document.createElement('span');
+      num.className = 'nav-num';
+      num.textContent = String(item.num).padStart(2, '0');
+
       const txt = document.createElement('span');
-      txt.textContent = item.num + '. ' + item.title;
+      txt.className = 'nav-title-txt';
+      txt.textContent = item.title;
+
       a.appendChild(chk);
+      a.appendChild(num);
       a.appendChild(txt);
       a.addEventListener('click', () => sidebar.classList.remove('open'));
-      grpDiv.appendChild(a);
-      navLinks.set(item.id, { link: a, check: chk });
+      itemsWrap.appendChild(a);
+      navLinks.set(item.id, { link: a, check: chk, groupEl: grpDiv });
     });
+
+    grpDiv.appendChild(itemsWrap);
     sidebar.appendChild(grpDiv);
+    groupRecords.push({ grpDiv, items, countEl: grpBtn.querySelector('.phase-count') });
+  });
+
+  document.getElementById('sbExpandAll').addEventListener('click', () => {
+    groupRecords.forEach(g => g.grpDiv.classList.remove('collapsed'));
+  });
+  document.getElementById('sbCollapseAll').addEventListener('click', () => {
+    groupRecords.forEach(g => g.grpDiv.classList.add('collapsed'));
+  });
+  const hideDoneBtn = document.getElementById('sbHideDone');
+  hideDoneBtn.addEventListener('click', () => {
+    hideDone = !hideDone;
+    hideDoneBtn.classList.toggle('active', hideDone);
+    applyFilters();
   });
 
   function updateNavCheck(id) {
     const entry = navLinks.get(id);
-    if (entry) entry.check.textContent = doneMap[id] ? '✓' : '·';
+    if (entry) entry.link.classList.toggle('is-done', !!doneMap[id]);
+    if (hideDone) applyFilters();
   }
 
   function updateProgress() {
     const total = chapters.length;
     const done = chapters.filter(c => !!doneMap[c.id]).length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
     progressPill.textContent = done + ' / ' + total + ' done';
+    sbProgText.textContent = pct + '% (' + done + '/' + total + ')';
+    sbBarFill.style.width = pct + '%';
+
+    groupRecords.forEach(g => {
+      const gDone = g.items.filter(it => !!doneMap[it.id]).length;
+      g.countEl.textContent = gDone + '/' + g.items.length;
+      g.countEl.classList.toggle('all-done', gDone === g.items.length && g.items.length > 0);
+    });
   }
   updateProgress();
 
@@ -6117,28 +6620,35 @@ storqosflt                              0       244000         0</pre></div>
     });
   });
 
-  // Search filter
-  searchBox.addEventListener('input', () => {
+  // Search & Done Filter
+  function applyFilters() {
     const q = searchBox.value.trim().toLowerCase();
     chapters.forEach(ch => {
-      const match = !q || ch.innerText.toLowerCase().includes(q) || (ch.dataset.title || '').toLowerCase().includes(q);
-      ch.classList.toggle('hidden', !match);
+      const textMatch = !q || ch.innerText.toLowerCase().includes(q) || (ch.dataset.title || '').toLowerCase().includes(q);
+      const doneMatch = !hideDone || !doneMap[ch.id];
+      const show = textMatch && doneMatch;
+      ch.classList.toggle('hidden', !textMatch);
       const nav = navLinks.get(ch.id);
-      if (nav) nav.link.classList.toggle('hidden', !match);
+      if (nav) nav.link.classList.toggle('hidden', !show);
     });
-    document.querySelectorAll('.nav-group').forEach(g => {
-      const visible = g.querySelectorAll('.nav-link:not(.hidden)').length > 0;
-      g.style.display = visible ? '' : 'none';
+    groupRecords.forEach(g => {
+      const visible = g.grpDiv.querySelectorAll('.nav-link:not(.hidden)').length > 0;
+      g.grpDiv.style.display = visible ? '' : 'none';
+      if (q && visible) g.grpDiv.classList.remove('collapsed');
     });
-  });
+  }
+  searchBox.addEventListener('input', applyFilters);
 
-  // Scroll Spy
+  // Scroll Spy (also expands the active phase smoothly)
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(e => {
       if (e.isIntersecting) {
         navLinks.forEach(v => v.link.classList.remove('active'));
         const active = navLinks.get(e.target.id);
-        if (active) active.link.classList.add('active');
+        if (active) {
+          active.link.classList.add('active');
+          active.groupEl.classList.remove('collapsed');
+        }
       }
     });
   }, { rootMargin: '-15% 0px -70% 0px' });
